@@ -29,6 +29,7 @@ def test_initial_migration_creates_inventory_table(migration_app):
         inspector = inspect(db.engine)
 
         assert "inventory_items" in inspector.get_table_names()
+        assert inspector.get_pk_constraint("inventory_items")["constrained_columns"] == ["id"]
 
         columns = {
             column["name"]: column
@@ -36,12 +37,14 @@ def test_initial_migration_creates_inventory_table(migration_app):
         }
 
         expected_columns = {
-            "item_id",
-            "name",
+            "id",
+            "item_name",
             "quantity",
             "unit",
             "storage_location",
             "expiration_date",
+            "category",
+            "user_id",
             "created_at",
             "updated_at",
         }
@@ -49,11 +52,13 @@ def test_initial_migration_creates_inventory_table(migration_app):
         assert set(columns) == expected_columns
 
         required_columns = {
-            "item_id",
-            "name",
+            "id",
+            "item_name",
             "quantity",
             "unit",
             "storage_location",
+            "category",
+            "user_id",
             "created_at",
             "updated_at",
         }
@@ -88,10 +93,11 @@ def test_migration_enforces_positive_quantity(migration_app):
                 connection.execute(
                     text("""
                         INSERT INTO inventory_items
-                        (name, quantity, unit, storage_location,
-                         created_at, updated_at)
+                        (item_name, quantity, unit, storage_location,
+                         category, user_id, created_at, updated_at)
                         VALUES
-                        ('Milk', 0, 'liters', 'refrigerator',
+                        ('Milk', 0, 'liters', 'refrigerator', 
+                         'None', 'ef034ea724bf04cb3aa7716cfc05e6de',
                          CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     """)
                 )
@@ -106,4 +112,4 @@ def test_migration_records_revision(migration_app):
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
 
-        assert revision == "b8f2b0f64084"
+        assert revision == "d5077fa97686"
