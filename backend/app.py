@@ -29,9 +29,7 @@ def create_app(test_config = None):
 
     app.register_blueprint(food_search_bp)
     app.register_blueprint(inventory_bp)
-
-    with app.app_context():
-        db.create_all()
+    
     # Existing grocery-list implementation
     # Currently stored in memory, not PostgreSQL
     g_list = GroceryList()
