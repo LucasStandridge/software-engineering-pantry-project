@@ -8,6 +8,7 @@ import Home from './pages/Home.jsx';
 import GroceryList from './GroceryList.jsx'
 import Login from './pages/login.jsx';
 import AuthCallback from "./pages/AuthCallback.jsx";
+import Expirations from "./Expirations.jsx";
 
 function App() {
 
@@ -20,7 +21,8 @@ function App() {
         <Route path="/" element={<Home />} />
         <Route path="/pantry" element={<Pantry />} />
         <Route path="/recipes" element={<Recipes />} />
-        <Route path="/grocerylist" element={<GroceryList />} />
+          <Route path="/expirations" element={<Expirations />} />
+          <Route path="/grocerylist" element={<GroceryList />} />
         <Route path="/login" element={<Login />} />
       </Route>
     </Routes>

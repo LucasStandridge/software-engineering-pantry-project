@@ -1,4 +1,6 @@
 from uuid import UUID
+from flask import g
+from backend.auth import require_auth
 
 """Inventory API Endpoints."""
 
@@ -34,7 +36,7 @@ def validate_inventory_data(data, partial=False):
     if not isinstance(data, dict):
         return None, "Request body must be a JSON object"
 
-    required_fields = ("name", "quantity", "unit", "storage_location", "category", "user_id")
+    required_fields = ("name", "quantity", "unit", "storage_location", "category")
     allowed_fields = set(required_fields) | {"expiration_date"}
 
     if not partial:
@@ -112,18 +114,16 @@ def validate_inventory_data(data, partial=False):
                 cleaned["expiration_date"] = date.fromisoformat(value)
             except ValueError:
                 return None, "Expiration date must use YYYY-MM-DD format"
-    if "user_id" in data:
-        try:
-            cleaned["user_id"] = UUID(str(data["user_id"]))
-        except (ValueError, TypeError, AttributeError):
-            return None, "Invalid user_id"
     return cleaned, None
 
 @inventory_bp.get("/expiration-summary")
+@require_auth
 def get_expiration_summary():
     """Summarize expiration statuses for stored inventory items."""
     items = db.session.execute(
-        db.select(InventoryItem).order_by(InventoryItem.item_id)
+        db.select(InventoryItem)
+        .where(InventoryItem.user_id == g.user_id)
+        .order_by(InventoryItem.item_id)
     ).scalars().all()
 
     today = date.today()
@@ -146,10 +146,13 @@ def get_expiration_summary():
     return jsonify(summary), 200
 
 @inventory_bp.get("")
+@require_auth
 def list_inventory():
     """Retrieve all inventory items from the database."""
     items = db.session.execute(
-        db.select(InventoryItem).order_by(InventoryItem.item_id)
+        db.select(InventoryItem)
+        .where(InventoryItem.user_id == g.user_id)
+        .order_by(InventoryItem.item_id)
     ).scalars().all()
 
     return jsonify(
@@ -157,9 +160,15 @@ def list_inventory():
     ), 200
 
 @inventory_bp.get("/<int:item_id>")
+@require_auth
 def get_inventory_item(item_id):
     """Retrieve a single inventory item by ID."""
-    item = db.session.get(InventoryItem, item_id)
+    item = db.session.execute(
+        db.select(InventoryItem).where(
+            InventoryItem.item_id == item_id,
+            InventoryItem.user_id == g.user_id
+        )
+    ).scalar_one_or_none()
 
     if item is None:
         return jsonify(
@@ -172,6 +181,7 @@ def get_inventory_item(item_id):
     return jsonify(item=serialize_inventory_item(item)), 200
 
 @inventory_bp.post("")
+@require_auth
 def create_inventory_item():
     """Create and persist a new inventory item."""
     data = request.get_json(silent=True)
@@ -181,7 +191,10 @@ def create_inventory_item():
     if error:
         return inventory_error(error)
 
-    item = InventoryItem(**cleaned)
+    item = InventoryItem(
+        **cleaned,
+        user_id=g.user_id
+    )
 
     try:
         db.session.add(item)
@@ -193,9 +206,15 @@ def create_inventory_item():
     return jsonify(item=serialize_inventory_item(item)), 201
 
 @inventory_bp.patch("/<int:item_id>")
+@require_auth
 def update_inventory_item(item_id):
     """Update selected fields of an existing inventory item."""
-    item = db.session.get(InventoryItem, item_id)
+    item = db.session.execute(
+        db.select(InventoryItem).where(
+            InventoryItem.item_id == item_id,
+            InventoryItem.user_id == g.user_id
+        )
+    ).scalar_one_or_none()
 
     if item is None:
         return jsonify(error={
@@ -223,9 +242,15 @@ def update_inventory_item(item_id):
     return jsonify(item=serialize_inventory_item(item)), 200
 
 @inventory_bp.delete("/<int:item_id>")
+@require_auth
 def delete_inventory_item(item_id):
     """Permanently remove an inventory item from the database."""
-    item = db.session.get(InventoryItem, item_id)
+    item = db.session.execute(
+        db.select(InventoryItem).where(
+            InventoryItem.item_id == item_id,
+            InventoryItem.user_id == g.user_id
+        )
+    ).scalar_one_or_none()
 
     if item is None:
         return jsonify(error={

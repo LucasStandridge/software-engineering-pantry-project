@@ -125,3 +125,194 @@
     flex-wrap: wrap;
   }
 }
+
+/* Add to Pantry — polished form */
+
+.add-pantry-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+  max-width: 620px;
+  padding: 28px;
+  margin: 20px 0 28px;
+  background: #ffffff;
+  border: 1px solid #e5ebe5;
+  border-radius: 20px;
+  box-shadow: 0 12px 35px rgba(25, 65, 38, 0.09);
+  box-sizing: border-box;
+}
+
+.add-pantry-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #34483a;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.add-pantry-form input,
+.add-pantry-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dce5dc;
+  border-radius: 10px;
+  background: #f9fbf9;
+  color: #24372b;
+  font: inherit;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.add-pantry-form input:focus,
+.add-pantry-form select:focus {
+  border-color: #55a76a;
+  box-shadow: 0 0 0 3px rgba(85, 167, 106, 0.13);
+  background: white;
+}
+
+.add-pantry-form > div:first-child {
+  grid-column: 1 / -1;
+}
+
+.add-pantry-form > button {
+  min-height: 46px;
+  border: none;
+  border-radius: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s, background 0.15s;
+}
+
+.add-pantry-form > button[type="submit"] {
+  background: #347d4a;
+  color: white;
+}
+
+.add-pantry-form > button[type="submit"]:hover {
+  background: #28663b;
+  transform: translateY(-1px);
+}
+
+.add-pantry-form > button[type="button"] {
+  background: #edf2ed;
+  color: #405347;
+}
+
+.add-pantry-form > button[type="button"]:hover {
+  background: #e0e9e0;
+}
+
+@media (max-width: 600px) {
+  .add-pantry-form {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+
+  .add-pantry-form > div:first-child {
+    grid-column: 1;
+  }
+}
+
+/* Storage location buttons */
+
+.storage-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.storage-picker-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #34483a;
+}
+
+.storage-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.add-pantry-form .storage-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 95px;
+  padding: 14px 8px;
+  background: #f9fbf9;
+  color: #34483a;
+  border: 1px solid #dce5dc;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.add-pantry-form .storage-option:hover {
+  border-color: #55a76a;
+  background: #f0f8f1;
+}
+
+.add-pantry-form .storage-option.selected {
+  background: #e7f5e9;
+  border: 2px solid #347d4a;
+  color: #246339;
+  box-shadow: 0 3px 10px rgba(52, 125, 74, 0.10);
+}
+
+.storage-option-icon {
+  font-size: 26px;
+}
+
+@media (max-width: 400px) {
+  .storage-options {
+    gap: 6px;
+  }
+
+  .add-pantry-form .storage-option {
+    padding: 10px 4px;
+    min-height: 80px;
+  }
+}
+.pantry-error {
+  grid-column: 1 / -1;
+  padding: 14px 16px;
+  background: #fff4e5;
+  border: 1px solid #f4d6a5;
+  border-radius: 12px;
+  color: #875400;
+  font-size: 14px;
+  font-weight: 500;
+}
+.remove-pantry-item {
+  margin-top: 12px;
+  padding: 8px 14px;
+  background: #fff1f1;
+  color: #b42318;
+  border: 1px solid #ffd6d6;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.remove-pantry-item:hover {
+  background: #ffe0e0;
+}
+.demo-notice {
+  padding: 12px 16px;
+  margin: 12px 0;
+  background: #eef7ef;
+  color: #28663b;
+  border: 1px solid #cce7d0;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
