@@ -21,12 +21,16 @@ def client(tmp_path):
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": f"sqlite:///{test_db}",
+        "SUPABASE_URL": "http://supabase.test",
+        "SUPABASE_PUBLISHABLE_KEY": "test-key",
     })
 
     with app.app_context():
         db.create_all()
 
-        yield app.test_client()
+        test_client = app.test_client()
+        test_client.environ_base["HTTP_AUTHORIZATION"] = "Bearer token-a"
+        yield test_client
 
         db.session.remove()
         db.drop_all()
@@ -111,7 +115,6 @@ def test_create_inventory_item(client):
         "storage_location": "refrigerator",
         "category": "Dairy",
         "expiration_date": "2026-12-01",
-        "user_id": "00000000-0000-0000-0000-000000000001",
 
     }
 
@@ -207,6 +210,7 @@ def test_create_inventory_item_invalid_boundaries(client, field, invalid_value):
         "quantity": 2,
         "unit": "liters",
         "storage_location": "refrigerator",
+        "category": "Dairy"
     }
 
     payload[field] = invalid_value
@@ -389,3 +393,52 @@ def test_delete_inventory_item_not_found(client):
 
     assert response.status_code == 404
     assert response.get_json()["error"]["code"] == "not_found"
+
+
+def test_requires_authentication(client):
+    """Requests without a token are rejected."""
+    anonymous = client.application.test_client()
+
+    assert anonymous.get("/api/inventory").status_code == 401
+    assert anonymous.post("/api/inventory", json={}).status_code == 401
+
+
+def test_rejects_invalid_token(client):
+    response = client.get(
+        "/api/inventory", headers={"Authorization": "Bearer wrong-token"}
+    )
+    assert response.status_code == 401
+
+
+def test_user_id_in_body_is_rejected(client):
+    """Clients can't choose who owns an item."""
+    payload = {
+        "name": "Milk", "quantity": 1, "unit": "each",
+        "storage_location": "Fridge", "category": "Dairy",
+        "user_id": "00000000-0000-0000-0000-000000000002",
+    }
+    assert client.post("/api/inventory", json=payload).status_code == 400
+
+
+def test_user_cannot_access_another_users_items(client):
+    """User B can't read, edit, or delete User A's item."""
+    with client.application.app_context():
+        item = InventoryItem(
+            name="Milk", quantity=1, unit="each",
+            storage_location="Fridge", category="Dairy",
+            user_id=UUID(TEST_USER_ID),
+        )
+        db.session.add(item)
+        db.session.commit()
+        item_id = item.item_id
+
+    b = {"Authorization": "Bearer token-b"}
+
+    assert client.get(f"/api/inventory/{item_id}", headers=b).status_code == 404
+    assert client.patch(
+        f"/api/inventory/{item_id}", json={"quantity": 5}, headers=b
+    ).status_code == 404
+    assert client.delete(f"/api/inventory/{item_id}", headers=b).status_code == 404
+
+    assert client.get("/api/inventory", headers=b).get_json()["items"] == []
+    assert len(client.get("/api/inventory").get_json()["items"]) == 1

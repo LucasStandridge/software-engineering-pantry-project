@@ -4,6 +4,7 @@ from functools import wraps
 from flask import current_app, g, jsonify, request
 from supabase import create_client
 
+from uuid import UUID
 
 def require_auth(route_function):
     @wraps(route_function)
@@ -35,7 +36,7 @@ def require_auth(route_function):
                 return jsonify(error="Invalid token"), 401
 
             # Store the verified user ID for inventory routes.
-            g.user_id = response.user.id
+            g.user_id = UUID(response.user.id)
 
         except Exception:
             return jsonify(error="Invalid or expired token"), 401
