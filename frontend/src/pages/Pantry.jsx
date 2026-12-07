@@ -1,106 +1,216 @@
 import { useEffect, useState } from 'react';
 import './pantry.css';
 import { supabase } from '../lib/supabase.js';
+import FoodAutocomplete from "../FoodAutocomplete.jsx";
 
 const storageAreas = [
   { name: 'Fridge', icon: '🧊' },
   { name: 'Freezer', icon: '❄️' },
   { name: 'Dry Pantry', icon: '🫙' },
 ];
-
+const demoGroceries = [
+  {
+    item_id: "demo-1",
+    name: "Milk",
+    quantity: 1,
+    expires: "2026-12-10",
+    storage_location: "Fridge",
+    icon: "🥛",
+  },
+  {
+    item_id: "demo-2",
+    name: "Eggs",
+    quantity: 12,
+    expires: "2026-12-15",
+    storage_location: "Fridge",
+    icon: "🥚",
+  },
+  {
+    item_id: "demo-3",
+    name: "Apples",
+    quantity: 6,
+    expires: "2026-12-20",
+    storage_location: "Dry Pantry",
+    icon: "🍎",
+  },
+];
 export default function Pantry() {
   const [groceries, setGroceries] = useState([]);
   const [error, setError] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newItem, setNewItem] = useState('');
+  const [expirationDate, setExpirationDate] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [unit, setUnit] = useState('each');
   const [storageLocation, setStorageLocation] = useState('Dry Pantry');
   const [category, setCategory] = useState('Other');
-  const [userId, setUserId] = useState(null);
-  useEffect(() => {
-    async function loadUser() {
-      const { data: { user }, error } = await supabase.auth.getUser();
+  const [userId, setUserId] = useState(undefined);
 
-      if (error) {
-        console.error('Unable to load user:', error.message);
-        return;
+  useEffect(() => {
+    // Wait until Supabase finishes checking login status.
+    if (userId === undefined) return;
+
+    // Visitors see sample groceries only.
+    if (!userId) {
+      setGroceries(demoGroceries);
+      setError("");
+      return;
       }
 
-      setUserId(user?.id ?? null);
-    }
-
-    loadUser();
-  }, []);
-
-
-  useEffect(() => {
     async function loadGroceries() {
       try {
-        const response = await fetch('/api/inventory');
+        const { data: { session } } = await supabase.auth.getSession();
+
+          if (!session?.access_token) {
+            throw new Error("Please log in to view your pantry.");
+          }
+
+          const response = await fetch("/api/inventory", {
+            headers: {
+              Authorization: `Bearer ${session.access_token}`,
+            },
+          });
+
         if (!response.ok) {
-          throw new Error('Failed to load inventory');
+            throw new Error("Failed to load inventory");
+          }
+
+          const data = await response.json();
+
+          setGroceries(
+            data.items.map((item) => ({
+              item_id: item.item_id,
+              name: item.name,
+              quantity: item.quantity,
+              expires: item.expiration_date || "Not set",
+              storage_location: item.storage_location,
+              icon: "🛒",
+            }))
+          );
+
+          setError("");
+        } catch (err) {
+          setError(err.message);
         }
-
-        const data = await response.json();
-
-        setGroceries(
-          data.items.map((item) => ({
-            name: item.name,
-            quantity: item.quantity,
-            expires: item.expiration_date || 'Not set',
-            storage_location: item.storage_location,
-            icon: '🛒',
-          }))
-        );
-      } catch (err) {
-        setError(err.message);
       }
-    }
 
-    loadGroceries();
+  loadGroceries();
+}, [userId]);
+
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUserId(session?.user?.id ?? null);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUserId(session?.user?.id ?? null);
+      }
+    );
+
+    return () => subscription.unsubscribe();
   }, []);
 
+    const removePantryItem = async (itemId) => {
+  if (!window.confirm("Remove this item from your pantry?")) return;
+
+try {
+  const { data: { session } } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    setError("Please log in to remove groceries.");
+    return;
+  }
+
+  const response = await fetch(`/api/inventory/${itemId}`, {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+  });
+
+
+    if (!response.ok) {
+      throw new Error("Could not remove item");
+    }
+
+    setGroceries((previous) =>
+      previous.filter((item) => item.item_id !== itemId)
+    );
+
+    setError("");
+  } catch (err) {
+    setError(err.message);
+  }
+};
   return (
     <div className="pantry-dashboard">
       <main className="pantry-main">
         <div className="pantry-heading">
           <h1>My Pantry.</h1>
+          {userId === null && (
+            <p className="demo-notice">
+              🧺 Demo Mode — Explore sample groceries.
+              Log in to manage your own pantry.
+            </p>
+          )}
           <button
             type="button"
-            onClick={() => setShowAddForm(true)}
+            onClick={async () => {
+                const { data: { session } } = await supabase.auth.getSession();
+
+                if (!session?.user) {
+                  setError("🔒 Log in to use your pantry.");
+                  return;
+                }
+
+                setError("");
+                setShowAddForm(true);
+              }}
           >
             + Add to Pantry
           </button>
           {showAddForm && (
-<form onSubmit={async (e) => {
+<form className="add-pantry-form" onSubmit={async (e) => {
   e.preventDefault();
-  if (!userId) {
-  setError('Please log in before adding items to your pantry.');
-  return;
-}
 
-  try {
-    const response = await fetch('/api/inventory', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name: newItem.trim(),
-        quantity,
-        unit,
-        storage_location: storageLocation,
-        category,
-        user_id: userId
-      })
-    });
+
+
+
+try {
+  const { data: { session } } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    setError("Please log in to add groceries.");
+    return;
+  }
+
+  const response = await fetch('/api/inventory', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`
+    },
+    body: JSON.stringify({
+      name: newItem.trim(),
+      quantity,
+      unit,
+      storage_location: storageLocation,
+      category,
+      expiration_date: expirationDate || null
+    })
+  });
 
     if (!response.ok) {
       throw new Error('Failed to save item');
     }
 
-    const updated = await fetch('/api/items');
+    const updated = await fetch('/api/inventory', {
+      headers: {
+        Authorization: `Bearer ${session.access_token}`
+      }
+    });
 
     if (!updated.ok) {
       throw new Error('Failed to refresh pantry');
@@ -109,6 +219,7 @@ export default function Pantry() {
     const data = await updated.json();
 
     setGroceries(data.items.map((item) => ({
+      item_id: item.item_id,
       name: item.name,
       quantity: item.quantity,
       expires: item.expiration_date || 'Not set',
@@ -117,18 +228,36 @@ export default function Pantry() {
     })));
 
     setNewItem('');
+    setExpirationDate('');
     setShowAddForm(false);
     setError('');
   } catch (err) {
     setError(err.message);
     alert(err.message);
   }
-}}>              <input
-                type="text"
-                placeholder="Enter grocery name"
-                value={newItem}
-                onChange={(e) => setNewItem(e.target.value)}
-              />
+}}>
+
+  {error && (
+  <div className="pantry-error" role="alert">
+    ⚠️ {error}
+  </div>
+)}
+
+  <FoodAutocomplete
+      value={newItem}
+      onChange={setNewItem}
+      placeholder="Enter grocery name"
+  />
+
+<label>
+  Expiration Date
+  <input
+    type="date"
+    value={expirationDate}
+    onChange={(e) => setExpirationDate(e.target.value)}
+  />
+</label>
+
 <label>
   Quantity
   <input
@@ -158,17 +287,37 @@ export default function Pantry() {
   </select>
 </label>
 
-  <label>
   Storage Location
-  <select
-    value={storageLocation}
-    onChange={(e) => setStorageLocation(e.target.value)}
-  >
-    <option value="Fridge">Fridge</option>
-    <option value="Freezer">Freezer</option>
-    <option value="Dry Pantry">Dry Pantry</option>
-  </select>
-</label>
+
+<div className="storage-picker">
+  <span className="storage-picker-label">
+    Storage Location
+  </span>
+
+  <div className="storage-options">
+    {[
+      { value: "Fridge", label: "Fridge", icon: "🧊" },
+      { value: "Freezer", label: "Freezer", icon: "❄️" },
+      { value: "Dry Pantry", label: "Pantry", icon: "🫙" },
+    ].map((option) => (
+      <button
+        key={option.value}
+        type="button"
+        className={`storage-option ${
+          storageLocation === option.value ? "selected" : ""
+        }`}
+        onClick={() => setStorageLocation(option.value)}
+        aria-pressed={storageLocation === option.value}
+      >
+        <span className="storage-option-icon">
+          {option.icon}
+        </span>
+        <span>{option.label}</span>
+      </button>
+    ))}
+  </div>
+</div>
+
 
   <label>
   Category
@@ -202,11 +351,19 @@ export default function Pantry() {
 
         <div className="pantry-items">
           {groceries.map((item) => (
-            <div className="pantry-item" key={item.name}>
+            <div className="pantry-item" key={item.item_id}>
               <span className="pantry-item-icon">{item.icon}</span>
               <h3>{item.name}</h3>
               <p>{item.quantity}</p>
               <small>Expires {item.expires}</small>
+
+<button
+  type="button"
+  className="remove-pantry-item"
+  onClick={() => removePantryItem(item.item_id)}
+>
+  🗑️ Remove
+</button>
             </div>
           ))}
         </div>
