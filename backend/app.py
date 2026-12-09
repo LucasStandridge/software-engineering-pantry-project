@@ -10,7 +10,9 @@ from backend.routes.inventory import inventory_bp
 
 def create_app(test_config = None):
     """Create and configure the application."""
-    load_dotenv()
+    from pathlib import Path
+
+    load_dotenv(Path(__file__).resolve().parent / ".env.local")
     app = Flask(__name__)
     app.config.from_object(Config)
 
