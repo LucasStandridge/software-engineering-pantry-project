@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import { authenticatedFetch } from "./lib/authenticatedFetch.js";
+import { renderRecipeDocument } from "./lib/recipeDocument.js";
 
 const apiBase = "https://www.themealdb.com/api/json/v1/1";
 
@@ -38,7 +39,7 @@ export default function Recipes() {
     }
 
     if (!session?.access_token) {
-        return <p>Please log in to access your grocery list.</p>;
+        return <p>Please log in to access your recipes.</p>;
     }
 
     return (
@@ -55,7 +56,7 @@ function AuthenticatedRecipes({token}) {
 
     useEffect(() => {
         const controller = new AbortController();
-        
+
 
         async function updateInventory() {
             const response = await authenticatedFetch(token, "/api/inventory", {
@@ -76,7 +77,7 @@ function AuthenticatedRecipes({token}) {
 
             const data = await response.json();
             return data.items.map((item) => item.name);
-        }       
+        }
 
         async function fetchMealData(path) {
             const response = await fetch(`${apiBase}/${path}`, {
@@ -98,10 +99,6 @@ function AuthenticatedRecipes({token}) {
                     const data = await fetchMealData(
                         `filter.php?i=${encodeURIComponent(item)}`
                     );
-                    console.log("MealDB filter result", {
-                        ingredient: item,
-                        matchCount: data.meals?.length ?? 0,
-                    });
                     for (const meal of data.meals ?? []) {
                         mealIds.add(meal.idMeal);
                     }
@@ -174,7 +171,6 @@ function AuthenticatedRecipes({token}) {
                 const inventory = await updateInventory();
                 if (controller.signal.aborted) return;
 
-                console.log("Inventory used for recipe search", inventory);
                 await loadMeals(inventory);
             } catch (err) {
                 if (!controller.signal.aborted) {
@@ -195,37 +191,8 @@ function AuthenticatedRecipes({token}) {
 
         if (!newWindow) return;
 
-        const ingredientsHtml = meal.ingredients
-            .map((ingredient, index) => `
-                <li>
-                    ${
-                        meal.measures[index]
-                            ? `${meal.measures[index]} ${ingredient}`
-                            : ingredient
-                    }
-                </li>
-            `)
-            .join("");
-
-        newWindow.document.write(`
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>${meal.name}</title>
-            </head>
-            <body>
-                <h1>${meal.name}</h1>
-                <ul>
-                    ${ingredientsHtml}
-                </ul>
-                <p1>
-                    ${meal.instructions}
-                </p1>
-            </body>
-            </html>
-        `);
-
-        newWindow.document.close();
+        newWindow.opener = null;
+        renderRecipeDocument(newWindow.document, meal);
     };
 
     return (

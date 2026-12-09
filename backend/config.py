@@ -15,6 +15,7 @@ def load_configuration():
 
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     load_dotenv(BASE_DIR / ".env", override=False)
+    load_dotenv(BASE_DIR / ".env.local", override=False)
 
     database_url = os.environ.get("DATABASE_URL")
 
