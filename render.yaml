@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: pantryplanner
+    runtime: python
+    plan: free
+    branch: master
+    autoDeployTrigger: "off"
+
+    buildCommand: bash scripts/render-build.sh
+
+    startCommand: >-
+      gunicorn
+      --bind 0.0.0.0:$PORT
+      --workers 1
+      --threads 2
+      --timeout 60
+      'backend.app:create_app()'
+
+    healthCheckPath: /api/health
+
+    envVars:
+      - key: APP_ENV
+        value: production
+
+      - key: PYTHON_VERSION
+        value: "3.14.6"
+
+      - key: NODE_VERSION
+        value: "26.7.0"
+
+      - key: DATABASE_URL
+        sync: false
+
+      - key: SUPABASE_URL
+        sync: false
+
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+
+      - key: USDA_API_KEY
+        sync: false
+
+      - key: VITE_SUPABASE_URL
+        sync: false
+
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
