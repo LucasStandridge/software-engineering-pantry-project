@@ -11,6 +11,10 @@ from flask import Blueprint, jsonify, request
 
 from backend.extensions import db
 from backend.models import InventoryItem
+from backend.services.food_lifecycle import (
+    record_lifecycle_event,
+    get_lifecycle_history,
+)
 from backend.services.expiration import (
     classify_expiration,
     summarize_expiration,
@@ -241,31 +245,81 @@ def update_inventory_item(item_id):
 
     return jsonify(item=serialize_inventory_item(item)), 200
 
-@inventory_bp.delete("/<int:item_id>")
+@inventory_bp.post("/<int:item_id>/lifecycle")
 @require_auth
-def delete_inventory_item(item_id):
-    """Permanently remove an inventory item from the database."""
-    item = db.session.execute(
-        db.select(InventoryItem).where(
-            InventoryItem.item_id == item_id,
-            InventoryItem.user_id == g.user_id
-        )
-    ).scalar_one_or_none()
+def create_lifecycle_event(item_id):
+    """Record consumption, waste, or an inventory correction."""
 
-    if item is None:
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return inventory_error("Request body must be a JSON object")
+
+    if set(data) != {"event_type", "quantity"}:
+        return inventory_error(
+            "Provide event_type and quantity"
+        )
+
+    if data["quantity"] is None:
+        return inventory_error("Quantity is required")
+
+    try:
+        result = record_lifecycle_event(
+            g.user_id,
+            item_id,
+            data["event_type"],
+            data["quantity"],
+        )
+    except ValueError as err:
+        return inventory_error(str(err))
+    except KeyError:
         return jsonify(error={
             "code": "not_found",
             "message": "Inventory item not found",
         }), 404
 
+    return jsonify(result), 201
+
+
+@inventory_bp.get("/lifecycle")
+@require_auth
+def list_lifecycle_events():
+    """Return the authenticated user's food lifecycle history."""
+
     try:
-        db.session.delete(item)
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        raise
+        limit = int(request.args.get("limit", "100"))
+        offset = int(request.args.get("offset", "0"))
+
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError
+
+    except ValueError:
+        return inventory_error("Invalid pagination parameters")
+
+    return jsonify(
+        get_lifecycle_history(g.user_id, limit, offset)
+    ), 200
+
+
+@inventory_bp.delete("/<int:item_id>")
+@require_auth
+def delete_inventory_item(item_id):
+    """Remove inventory as a correction, not as food waste."""
+
+    try:
+        record_lifecycle_event(
+            g.user_id,
+            item_id,
+            "correction",
+        )
+    except KeyError:
+        return jsonify(error={
+            "code": "not_found",
+            "message": "Inventory item not found",
+        }), 404
 
     return "", 204
+
 
 def serialize_inventory_item(item):
     """Convert an InventoryItem model into a JSON-compatible dictionary."""
@@ -274,6 +328,7 @@ def serialize_inventory_item(item):
         "name": item.name,
         "quantity": float(item.quantity),
         "unit": item.unit,
+        "category": item.category,
         "storage_location": item.storage_location,
         "expiration_date": (
             item.expiration_date.isoformat()

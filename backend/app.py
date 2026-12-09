@@ -1,12 +1,14 @@
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, g
 from dotenv import load_dotenv
 
 from backend.config import Config
 from backend.extensions import db, migrate
-from backend.GroceryList import GroceryList
+from backend.auth import require_auth
+from backend.services.grocery_list import PersistentGroceryList
 from backend.errors import register_error_handlers
 from backend.routes.food_search import food_search_bp
 from backend.routes.inventory import inventory_bp
+from backend.routes.sustainability import sustainability_bp
 
 def create_app(test_config = None):
     """Create and configure the application."""
@@ -31,24 +33,38 @@ def create_app(test_config = None):
 
     app.register_blueprint(food_search_bp)
     app.register_blueprint(inventory_bp)
+    app.register_blueprint(sustainability_bp)
 
-    # Existing grocery-list implementation
-    # Currently stored in memory, not PostgreSQL
-    g_list = GroceryList()
+    # Resolve grocery storage independently for each authenticated request.
+    def grocery_list():
+        return PersistentGroceryList(g.user_id)
     MAX_NAME_LENGTH = 100
     @app.route("/api/health")
     def health():
             return jsonify(status="ok")
 
+    @app.post("/api/items/complete")
+    @require_auth
+    def complete_grocery_list():
+        """Atomically move checked grocery items into the pantry."""
+        try:
+            transferred = grocery_list().complete_list()
+        except ValueError as err:
+            return jsonify(error=str(err)), 400
+
+        return jsonify(transferred=transferred), 200
+
     @app.get("/api/items")
+    @require_auth
     def list_items():
         """Returns all items in the grocery list inside of an object.
         This allows fields to be added later"""
 
-        return jsonify(items=g_list.read_all_items())
+        return jsonify(items=grocery_list().read_all_items())
 
 
     @app.post("/api/items")
+    @require_auth
     def create_item():
         """Passes name as data stub to add_item(). Which either adds an item or increments an existing quantity
         (see GrocerList for documentation)
@@ -79,51 +95,58 @@ def create_app(test_config = None):
                 if type(fdc_id) is not int or fdc_id <= 0:
                     raise ValueError("USDA food data must contain a valid fdc_id")
 
-            created, item_id = g_list.add_item(name, food_data)
+            created, item_id = grocery_list().add_item(name, food_data)
         except ValueError as err:
             return jsonify(error=str(err)), 400
         return (
-            jsonify(item=g_list.read_item_by_id(item_id), created=created),
+            jsonify(item=grocery_list().read_item_by_id(item_id), created=created),
             (201 if created else 200),
         )
 
     @app.post("/api/items/<item_id>/decrement")
+    @require_auth
     def decrement_item_route(item_id):
         try:
-            new_quantity = g_list.decrement_item(item_id)
+            new_quantity = grocery_list().decrement_item(item_id)
         except KeyError:
             return jsonify(error="Item not found"), 404
         return (jsonify( quantity=new_quantity), 200)
 
     @app.post("/api/items/<item_id>/increment")
+    @require_auth
     def increment_item_route(item_id):
         try:
-            new_quantity = g_list.increment_item(item_id)
+            new_quantity = grocery_list().increment_item(item_id)
         except KeyError:
             return jsonify(error="Item not found"), 404
         return (jsonify(quantity = new_quantity), 200)
 
     @app.post("/api/items/<item_id>/toggle-checked")
+    @require_auth
     def toggle_item_checked_route(item_id):
         try:
-            new_status = g_list.toggle_item(item_id)
+            new_status = grocery_list().toggle_item(item_id)
         except KeyError:
             return jsonify(error = "Item not found"), 404
         return (jsonify(checked_off = new_status), 200)
 
     @app.patch("/api/items/<item_id>/storage-location")
+    @require_auth
     def update_item_storage_location(item_id):
         body = request.get_json(silent=True)
         try: 
-            new_location = g_list.update_item_storage_location(item_id, body)
+            new_location = grocery_list().update_item_storage_location(item_id, body)
+        except ValueError as err:
+            return jsonify(error=str(err)), 400
         except KeyError:
             return jsonify(error = "Item not found"), 404
         return (jsonify(storage_location = new_location), 200)
     
     @app.delete("/api/items/<item_id>/delete")
+    @require_auth
     def remove_item_route(item_id):
         try:
-            g_list.remove_item(item_id)
+            grocery_list().remove_item(item_id)
         except KeyError:
             return jsonify(error="Item not found"), 404
 

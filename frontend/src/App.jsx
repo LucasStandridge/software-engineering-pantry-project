@@ -9,6 +9,7 @@ import GroceryList from './GroceryList.jsx'
 import Login from './pages/login.jsx';
 import AuthCallback from "./pages/AuthCallback.jsx";
 import Expirations from "./Expirations.jsx";
+import Sustainability from "./pages/Sustainability.jsx";
 
 function App() {
 
@@ -20,6 +21,7 @@ function App() {
       <Route element={<AppLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/pantry" element={<Pantry />} />
+        <Route path="/sustainability" element={<Sustainability />} />
         <Route path="/recipes" element={<Recipes />} />
           <Route path="/expirations" element={<Expirations />} />
           <Route path="/grocerylist" element={<GroceryList />} />

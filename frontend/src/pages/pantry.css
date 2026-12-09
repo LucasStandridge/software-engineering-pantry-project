@@ -539,3 +539,79 @@
   border: 1px solid #fecaca;
   color: #dc2626;
 }
+
+/* Food lifecycle controls */
+
+.lifecycle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.lifecycle-actions button {
+  padding: 7px 12px;
+  border: 1px solid #cbd5c0;
+  border-radius: 8px;
+  background: #f4f7ef;
+  color: #34442c;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.lifecycle-actions button:hover:not(:disabled) {
+  background: #e4edda;
+}
+
+.lifecycle-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lifecycle-form {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  margin: 16px 0;
+  border: 1px solid #cbd5c0;
+  border-radius: 12px;
+  background: #f8faf5;
+  color: #34442c;
+}
+
+.lifecycle-form h3,
+.lifecycle-form p {
+  margin: 0;
+}
+
+.lifecycle-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.lifecycle-form input,
+.lifecycle-form select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid #cbd5c0;
+  border-radius: 8px;
+  background: white;
+  color: #34442c;
+}
+
+.lifecycle-message {
+  padding: 12px;
+  border-radius: 8px;
+  background: #e4edda;
+  color: #34442c;
+}
+
+/* Align lifecycle controls with grouped pantry actions. */
+.pantry-item-actions .lifecycle-actions {
+  margin-top: 0;
+}
+
+.pantry-storage-row {
+  flex-wrap: wrap;
+}

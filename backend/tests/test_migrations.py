@@ -29,6 +29,7 @@ def test_initial_migration_creates_inventory_table(migration_app):
         inspector = inspect(db.engine)
 
         assert "inventory_items" in inspector.get_table_names()
+        assert inspector.get_pk_constraint("inventory_items")["constrained_columns"] == ["id"]
 
         columns = {
             column["name"]: column
@@ -36,26 +37,30 @@ def test_initial_migration_creates_inventory_table(migration_app):
         }
 
         expected_columns = {
-            "item_id",
-            "name",
+            "id",
+            "item_name",
             "quantity",
             "unit",
             "storage_location",
             "expiration_date",
             "created_at",
             "updated_at",
+            "category",
+            "user_id",
         }
 
         assert set(columns) == expected_columns
 
         required_columns = {
-            "item_id",
-            "name",
+            "id",
+            "item_name",
             "quantity",
             "unit",
             "storage_location",
             "created_at",
             "updated_at",
+            "category",
+            "user_id",
         }
 
         for name in required_columns:
@@ -88,11 +93,12 @@ def test_migration_enforces_positive_quantity(migration_app):
                 connection.execute(
                     text("""
                         INSERT INTO inventory_items
-                        (name, quantity, unit, storage_location,
-                         created_at, updated_at)
+                        (item_name, quantity, unit, storage_location,
+                         created_at, updated_at, category, user_id)
                         VALUES
                         ('Milk', 0, 'liters', 'refrigerator',
-                         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                         'Other','ef034ea724bf04cb3aa7716cfc05e6de')
                     """)
                 )
 
@@ -106,4 +112,27 @@ def test_migration_records_revision(migration_app):
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
 
-        assert revision == "b8f2b0f64084"
+        assert revision == "68a1b2c3d4e5"
+
+def test_rename_migration_preserves_rows(migration_app):
+    with migration_app.app_context():
+        upgrade(revision="b8f2b0f64084")
+
+        with db.engine.begin() as conn:
+            conn.execute(text("""
+                INSERT INTO inventory_items
+                (name, quantity, unit, storage_location, created_at, updated_at)
+                VALUES ('Milk', 1, 'liters', 'refrigerator',
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            """))
+
+        upgrade()  # to head
+
+        with db.engine.connect() as conn:
+            row = conn.execute(text(
+                "SELECT id, item_name, category, user_id FROM inventory_items"
+            )).one()
+
+        assert row.item_name == "Milk"
+        assert row.id is not None
+        assert row.category == "Other"

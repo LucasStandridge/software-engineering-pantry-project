@@ -134,3 +134,97 @@ def test_expiration_summary_warning_boundary(client):
 
     assert result["counts"]["expiring_soon"] == 1
     assert result["counts"]["fresh"] == 1
+
+
+@pytest.mark.parametrize("authorization", [
+    "",
+    "Bearer ",
+    "Bearer invalid-token",
+])
+def test_expiration_summary_requires_authentication(client, authorization):
+    """Missing or invalid credentials cannot access inventory summaries."""
+    response = client.get(
+        "/api/inventory/expiration-summary",
+        headers={"Authorization": authorization},
+    )
+
+    assert response.status_code == 401
+
+
+def test_expiration_summary_isolates_users(client):
+    """Counts and inventory records must belong only to the requesting user."""
+    today = date.today()
+    user_b = UUID("00000000-0000-0000-0000-000000000002")
+
+    with client.application.app_context():
+        db.session.add_all([
+            InventoryItem(
+                name="User A Milk",
+                quantity=1,
+                unit="item",
+                storage_location="Fridge",
+                expiration_date=today - timedelta(days=1),
+                category="Other",
+                user_id=TEST_USER_ID,
+            ),
+            InventoryItem(
+                name="User A Eggs",
+                quantity=1,
+                unit="item",
+                storage_location="Fridge",
+                expiration_date=today + timedelta(days=2),
+                category="Other",
+                user_id=TEST_USER_ID,
+            ),
+            InventoryItem(
+                name="User B Bread",
+                quantity=1,
+                unit="item",
+                storage_location="Pantry",
+                expiration_date=today + timedelta(days=10),
+                category="Other",
+                user_id=user_b,
+            ),
+        ])
+        db.session.commit()
+
+    response_a = client.get(
+        "/api/inventory/expiration-summary",
+        headers={"Authorization": "Bearer token-a"},
+    )
+
+    response_b = client.get(
+        "/api/inventory/expiration-summary",
+        headers={"Authorization": "Bearer token-b"},
+    )
+
+    assert response_a.status_code == 200
+    assert response_b.status_code == 200
+
+    result_a = response_a.get_json()
+    result_b = response_b.get_json()
+
+    assert result_a["total"] == 2
+    assert result_a["counts"] == {
+        "expired": 1,
+        "expiring_soon": 1,
+        "fresh": 0,
+        "unknown": 0,
+    }
+
+    assert {item["name"] for item in result_a["items"]} == {
+        "User A Milk",
+        "User A Eggs",
+    }
+
+    assert result_b["total"] == 1
+    assert result_b["counts"] == {
+        "expired": 0,
+        "expiring_soon": 0,
+        "fresh": 1,
+        "unknown": 0,
+    }
+
+    assert {item["name"] for item in result_b["items"]} == {
+        "User B Bread",
+    }
