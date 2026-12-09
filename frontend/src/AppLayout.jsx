@@ -42,6 +42,7 @@ export default function AppLayout() {
         <nav className="app-navigation">
           <NavLink to="/" end>🏠 Home</NavLink>
           <NavLink to="/pantry">📦 My Pantry</NavLink>
+          <NavLink to="/sustainability">🌱 Sustainability</NavLink>
           <NavLink to="/expirations">📅 Expirations</NavLink>
           <NavLink to="/grocerylist">🛒 Grocery Lists</NavLink>
           <NavLink to="/recipes">📖 My Recipes</NavLink>

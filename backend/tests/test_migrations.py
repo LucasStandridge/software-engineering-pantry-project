@@ -112,7 +112,7 @@ def test_migration_records_revision(migration_app):
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
 
-        assert revision == "63f247e97416"
+        assert revision == "68a1b2c3d4e5"
 
 def test_rename_migration_preserves_rows(migration_app):
     with migration_app.app_context():

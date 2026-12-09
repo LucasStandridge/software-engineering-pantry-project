@@ -1,10 +1,10 @@
 import { getStorageSection } from "../lib/pantryStorage.js";
+import { Link } from "react-router-dom";
 import { useEffect, useState } from 'react';
 import './pantry.css';
 import { supabase } from '../lib/supabase.js';
 import FoodAutocomplete from "../FoodAutocomplete.jsx";
-import { useOutletContext } from "react-router-dom";
-import { Link } from "react-router-dom";
+import { authenticatedFetch } from "../lib/authenticatedFetch.js";
 
 const storageAreas = [
   { name: 'Fridge', icon: '🧊' },
@@ -38,12 +38,42 @@ const demoGroceries = [
   },
 ];
 export default function Pantry() {
-  const { user } = useOutletContext();
+  const [session, setSession] = useState(undefined);
+
+  useEffect(() => {
+    let active = true;
+    let authEventReceived = false;
+
+    const { data: { subscription } } =
+      supabase.auth.onAuthStateChange((_event, nextSession) => {
+        authEventReceived = true;
+        if (active) setSession(nextSession);
+      });
+
+    supabase.auth.getSession()
+      .then(({ data }) => {
+        if (active && !authEventReceived) {
+          setSession(data.session);
+        }
+      })
+      .catch(() => {
+        if (active && !authEventReceived) setSession(null);
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  if (session === undefined) {
+    return <p>Loading pantry...</p>;
+  }
 
   return (
     <PantryContent
-      key={user?.id ?? "guest"}
-      userId={user?.id ?? null}
+      key={session?.access_token || "guest"}
+      userId={session?.user?.id ?? null}
     />
   );
 }
@@ -59,6 +89,11 @@ function PantryContent({ userId }) {
   const [unit, setUnit] = useState('each');
   const [storageLocation, setStorageLocation] = useState('Dry Pantry');
   const [category, setCategory] = useState('Other');
+  const [lifecycleItem, setLifecycleItem] = useState(null);
+  const [lifecycleType, setLifecycleType] = useState("consumed");
+  const [lifecycleQuantity, setLifecycleQuantity] = useState("");
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [lifecycleMessage, setLifecycleMessage] = useState("");
 
   useEffect(() => {
     if (!userId) {
@@ -101,6 +136,7 @@ function PantryContent({ userId }) {
             item_id: item.item_id,
             name: item.name,
             quantity: item.quantity,
+            unit: item.unit,
             expires: item.expiration_date || "Not set",
             storage_location: item.storage_location,
             icon: "🛒",
@@ -123,43 +159,101 @@ function PantryContent({ userId }) {
 
 
 
-    const removePantryItem = async (itemId) => {
-      if (!userId) {
+  const openLifecycleForm = (item, eventType) => {
+    if (!userId) {
       setShowLoginPrompt(true);
       return;
-      }
-
-    if (!window.confirm("Remove this item from your pantry?")) return;
-
-  try {
-  const { data: { session } } = await supabase.auth.getSession();
-
-  if (!session?.access_token || session.user?.id !== userId) {
-    setError("Please log in to remove groceries.");
-    return;
-  }
-
-  const response = await fetch(`/api/inventory/${itemId}`, {
-    method: "DELETE",
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-    },
-  });
-
-
-    if (!response.ok) {
-      throw new Error("Could not remove item");
     }
 
-    setGroceries((previous) =>
-      previous.filter((item) => item.item_id !== itemId)
-    );
-
     setError("");
-  } catch (err) {
-    setError(err.message);
-  }
-};
+    setLifecycleMessage("");
+    setLifecycleItem({ ...item, ownerId: userId });
+    setLifecycleType(eventType);
+    setLifecycleQuantity(String(item.quantity));
+  };
+
+  const submitLifecycleEvent = async (event) => {
+    event.preventDefault();
+
+    if (!lifecycleItem || lifecycleBusy) return;
+
+    const amount = Number(lifecycleQuantity);
+
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      amount > lifecycleItem.quantity
+    ) {
+      setError("Enter a valid available quantity.");
+      return;
+    }
+
+    setLifecycleBusy(true);
+    setError("");
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+
+      if (
+        !session?.access_token ||
+        session.user.id !== userId ||
+        session.user.id !== lifecycleItem.ownerId
+      ) {
+        throw new Error("Your session has changed. Please try again.");
+      }
+
+      const response = await authenticatedFetch(
+        session.access_token,
+        `/api/inventory/${lifecycleItem.item_id}/lifecycle`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event_type: lifecycleType,
+            quantity: lifecycleQuantity,
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : data.error?.message || "Could not update inventory."
+        );
+      }
+
+      const { data: { session: currentSession } } =
+        await supabase.auth.getSession();
+
+      if (currentSession?.user?.id !== session.user.id) return;
+
+      setGroceries(previous =>
+        previous.flatMap(item => {
+          if (item.item_id !== lifecycleItem.item_id) return [item];
+
+          return data.item_removed
+            ? []
+            : [{ ...item, quantity: data.remaining_quantity }];
+        })
+      );
+
+      setLifecycleMessage(
+        lifecycleType === "correction"
+          ? "Inventory correction recorded."
+          : `Recorded ${amount} ${lifecycleItem.unit || "each"} as ${lifecycleType}.`
+      );
+
+      setLifecycleItem(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
   return (
     <div className="pantry-dashboard">
       <main className="pantry-main">
@@ -238,6 +332,7 @@ try {
       item_id: item.item_id,
       name: item.name,
       quantity: item.quantity,
+      unit: item.unit,
       expires: item.expiration_date || 'Not set',
       storage_location: item.storage_location,
       icon: '🛒'
@@ -365,8 +460,70 @@ try {
           )}
         </div>
 
+        {error && !showAddForm && (
+          <p className="pantry-error" role="alert">{error}</p>
+        )}
 
-<div className="pantry-storage-sections">
+        {lifecycleMessage && (
+          <p className="lifecycle-message" role="status">
+            {lifecycleMessage}
+          </p>
+        )}
+
+        {userId && lifecycleItem?.ownerId === userId && (
+          <form
+            className="lifecycle-form"
+            onSubmit={submitLifecycleEvent}
+          >
+            <h3>Update {lifecycleItem.name}</h3>
+            <p>
+              Available: {lifecycleItem.quantity}
+              {" "}{lifecycleItem.unit || "each"}
+            </p>
+
+            <label>
+              Action
+              <select
+                value={lifecycleType}
+                disabled={lifecycleBusy}
+                onChange={e => setLifecycleType(e.target.value)}
+              >
+                <option value="consumed">Consumed</option>
+                <option value="wasted">Wasted</option>
+                <option value="correction">Inventory correction</option>
+              </select>
+            </label>
+
+            <label>
+              Quantity to remove
+              <input
+                type="number"
+                min="0.01"
+                max={lifecycleItem.quantity}
+                step="0.01"
+                value={lifecycleQuantity}
+                disabled={lifecycleBusy}
+                onChange={e => setLifecycleQuantity(e.target.value)}
+                required
+              />
+            </label>
+
+            <div className="lifecycle-actions">
+              <button type="submit" disabled={lifecycleBusy}>
+                {lifecycleBusy ? "Saving..." : "Confirm"}
+              </button>
+              <button
+                type="button"
+                disabled={lifecycleBusy}
+                onClick={() => setLifecycleItem(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="pantry-storage-sections">
   {[
     ...storageAreas,
     ...(groceries.some(
@@ -404,7 +561,7 @@ try {
 
                 <div className="pantry-storage-item-details">
                   <h3>{item.name}</h3>
-                  <p>Quantity: {item.quantity}</p>
+                  <p>Quantity: {item.quantity} {item.unit || "each"}</p>
                   <small>Expires: {item.expires}</small>
                 </div>
 
@@ -418,13 +575,34 @@ try {
                     ✏️ Edit
                   </button>
 
-                  <button
-                    type="button"
-                    className="remove-pantry-item"
-                    onClick={() => removePantryItem(item.item_id)}
-                  >
-                    🗑️ Remove
-                  </button>
+{userId && (
+  <div className="lifecycle-actions">
+    {[
+      ["consumed", "Consume"],
+      ["wasted", "Waste"],
+      ["correction", "Correct"],
+    ].map(([type, label]) => (
+      <button
+        key={type}
+        type="button"
+        disabled={lifecycleBusy}
+        onClick={() => openLifecycleForm(item, type)}
+      >
+        {label}
+      </button>
+    ))}
+  </div>
+)}
+    {!userId && (
+      <button
+        type="button"
+        className="remove-pantry-item"
+        onClick={() => setShowLoginPrompt(true)}
+      >
+        Manage item
+      </button>
+    )}
+
                 </div>
 
               </div>
@@ -435,7 +613,6 @@ try {
     );
   })}
 </div>
-
 
         <h2>Expiring Soon</h2>
         <div className="expiring-list">
@@ -458,7 +635,6 @@ try {
           ))}
         </div>
       </main>
-
 
       {showLoginPrompt && (
         <div className="login-prompt-overlay">
