@@ -1,6 +1,7 @@
 import unittest
 
 from backend.app import create_app
+from backend.extensions import db
 
 class APITestCase(unittest.TestCase):
 
@@ -8,8 +9,20 @@ class APITestCase(unittest.TestCase):
         self.app = create_app({
             "TESTING": True,
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            "SUPABASE_URL": "http://supabase.test",
+            "SUPABASE_PUBLISHABLE_KEY": "test-key",
         })
+
+        with self.app.app_context():
+            db.create_all()
+
         self.client = self.app.test_client()
+        self.client.environ_base["HTTP_AUTHORIZATION"] = "Bearer token-a"
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
 
     def post_item(self, name):
         return self.client.post("/api/items", json={"name": name})
