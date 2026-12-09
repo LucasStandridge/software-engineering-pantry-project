@@ -1,7 +1,6 @@
 from flask import Flask, jsonify, request, g
-from dotenv import load_dotenv
 
-from backend.config import Config
+from backend.config import load_configuration
 from backend.extensions import db, migrate
 from backend.auth import require_auth
 from backend.services.grocery_list import PersistentGroceryList
@@ -9,14 +8,12 @@ from backend.errors import register_error_handlers
 from backend.routes.food_search import food_search_bp
 from backend.routes.inventory import inventory_bp
 from backend.routes.sustainability import sustainability_bp
+from backend.routes.frontend import frontend_bp
 
 def create_app(test_config = None):
     """Create and configure the application."""
-    from pathlib import Path
-
-    load_dotenv(Path(__file__).resolve().parent / ".env.local")
     app = Flask(__name__)
-    app.config.from_object(Config)
+    app.config.from_mapping(load_configuration())
 
     if test_config is not None:
         app.config.update(test_config)
@@ -34,6 +31,7 @@ def create_app(test_config = None):
     app.register_blueprint(food_search_bp)
     app.register_blueprint(inventory_bp)
     app.register_blueprint(sustainability_bp)
+    app.register_blueprint(frontend_bp)
 
     # Resolve grocery storage independently for each authenticated request.
     def grocery_list():
