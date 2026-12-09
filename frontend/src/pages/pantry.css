@@ -316,3 +316,226 @@
   font-size: 14px;
   font-weight: 500;
 }
+
+.login-prompt-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.login-prompt-modal {
+  background: white;
+  padding: 32px;
+  border-radius: 16px;
+  width: min(90%, 420px);
+  text-align: center;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.18);
+}
+
+.login-prompt-modal h2 {
+  color: #24744b;
+}
+
+.login-prompt-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.login-prompt-actions a,
+.login-prompt-actions button {
+  padding: 12px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.login-prompt-actions a {
+  background: #24744b;
+  color: white;
+  text-decoration: none;
+}
+
+/* Storage sections */
+.pantry-dashboard {
+  display: block;
+}
+
+.pantry-main {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.pantry-storage-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin: 30px 0 36px;
+}
+
+.pantry-storage-section {
+  background: #ffffff;
+  border: 1px solid #e5ebe5;
+  border-radius: 16px;
+  padding: 24px;
+}
+
+.pantry-storage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pantry-storage-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pantry-storage-title span {
+  font-size: 26px;
+}
+
+.pantry-storage-title h2 {
+  margin: 0;
+  color: #00846a;
+  font-size: 22px;
+}
+
+.pantry-storage-count {
+  color: #536258;
+  font-size: 14px;
+}
+
+.pantry-storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pantry-storage-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: #f6f8f5;
+  border-radius: 10px;
+}
+
+.pantry-storage-item-icon {
+  font-size: 28px;
+}
+
+.pantry-storage-item-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.pantry-storage-item-details h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #24332b;
+}
+
+.pantry-storage-item-details p {
+  margin: 0 0 4px;
+  color: #536258;
+}
+
+.pantry-storage-item-details small {
+  color: #536258;
+}
+
+.pantry-storage-empty {
+  padding: 18px;
+  margin: 0;
+  color: #64748b;
+  background: #f6f8f5;
+  border-radius: 10px;
+}
+
+@media (max-width: 600px) {
+  .pantry-storage-row {
+    flex-wrap: wrap;
+  }
+}
+.pantry-dashboard {
+  display: block;
+  width: 100%;
+}
+
+.pantry-main {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+
+.pantry-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.edit-pantry-item {
+  padding: 10px 14px;
+  border: 1px solid #24744b;
+  border-radius: 8px;
+  background: #e1f3e7;
+  color: #24744b;
+  font-weight: 600;
+}
+
+.edit-pantry-item:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .pantry-item-actions {
+    width: 100%;
+  }
+}
+
+/* Matching Edit and Remove buttons */
+.pantry-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pantry-item-actions .edit-pantry-item,
+.pantry-item-actions .remove-pantry-item {
+  width: 100px;
+  height: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pantry-item-actions .edit-pantry-item {
+  background: #e1f3e7;
+  border: 1px solid #24744b;
+  color: #24744b;
+}
+
+.pantry-item-actions .remove-pantry-item {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+}

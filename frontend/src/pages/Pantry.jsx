@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import './pantry.css';
 import { supabase } from '../lib/supabase.js';
 import FoodAutocomplete from "../FoodAutocomplete.jsx";
+import { useOutletContext } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 const storageAreas = [
   { name: 'Fridge', icon: '🧊' },
@@ -38,13 +40,15 @@ export default function Pantry() {
   const [groceries, setGroceries] = useState([]);
   const [error, setError] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [newItem, setNewItem] = useState('');
   const [expirationDate, setExpirationDate] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [unit, setUnit] = useState('each');
   const [storageLocation, setStorageLocation] = useState('Dry Pantry');
   const [category, setCategory] = useState('Other');
-  const [userId, setUserId] = useState(undefined);
+  const { user } = useOutletContext();
+  const userId = user?.id ?? null;
 
   useEffect(() => {
     // Wait until Supabase finishes checking login status.
@@ -127,9 +131,14 @@ export default function Pantry() {
     loadGroceries();
   }, []);
     const removePantryItem = async (itemId) => {
-  if (!window.confirm("Remove this item from your pantry?")) return;
+      if (!userId) {
+      setShowLoginPrompt(true);
+      return;
+      }
 
-try {
+    if (!window.confirm("Remove this item from your pantry?")) return;
+
+  try {
   const { data: { session } } = await supabase.auth.getSession();
 
   if (!session?.access_token) {
@@ -175,7 +184,7 @@ try {
                 const { data: { session } } = await supabase.auth.getSession();
 
                 if (!session?.user) {
-                  setError("🔒 Log in to use your pantry.");
+                  setShowLoginPrompt(true);
                   return;
                 }
 
@@ -363,24 +372,72 @@ try {
           )}
         </div>
 
-        <div className="pantry-items">
-          {groceries.map((item) => (
-            <div className="pantry-item" key={item.item_id}>
-              <span className="pantry-item-icon">{item.icon}</span>
-              <h3>{item.name}</h3>
-              <p>{item.quantity}</p>
-              <small>Expires {item.expires}</small>
 
-<button
-  type="button"
-  className="remove-pantry-item"
-  onClick={() => removePantryItem(item.item_id)}
->
-  🗑️ Remove
-</button>
-            </div>
-          ))}
+<div className="pantry-storage-sections">
+  {storageAreas.map((area) => {
+    const areaItems = groceries.filter(
+      (item) => item.storage_location === area.name
+    );
+
+    return (
+      <section className="pantry-storage-section" key={area.name}>
+        <div className="pantry-storage-header">
+          <div className="pantry-storage-title">
+            <span>{area.icon}</span>
+            <h2>{area.name}</h2>
+          </div>
+
+          <span className="pantry-storage-count">
+            {areaItems.length} {areaItems.length === 1 ? "item" : "items"}
+          </span>
         </div>
+
+        {areaItems.length === 0 ? (
+          <p className="pantry-storage-empty">
+            No items stored here yet.
+          </p>
+        ) : (
+          <div className="pantry-storage-list">
+            {areaItems.map((item) => (
+              <div className="pantry-storage-row" key={item.item_id}>
+                <span className="pantry-storage-item-icon">
+                  {item.icon || "🛒"}
+                </span>
+
+                <div className="pantry-storage-item-details">
+                  <h3>{item.name}</h3>
+                  <p>Quantity: {item.quantity}</p>
+                  <small>Expires: {item.expires}</small>
+                </div>
+
+                <div className="pantry-item-actions">
+                  <button
+                    type="button"
+                    className="edit-pantry-item"
+                    disabled
+                    title="Editing coming soon"
+                  >
+                    ✏️ Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    className="remove-pantry-item"
+                    onClick={() => removePantryItem(item.item_id)}
+                  >
+                    🗑️ Remove
+                  </button>
+                </div>
+
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  })}
+</div>
+
 
         <h2>Expiring Soon</h2>
         <div className="expiring-list">
@@ -404,22 +461,35 @@ try {
         </div>
       </main>
 
-      <aside className="pantry-sidebar">
-        <h2>My Inventory</h2>
-          {storageAreas.map((area) => (
-          <div className="storage-item" key={area.name}>
-            <span>{area.icon}</span>
-            <div>
-              <strong>{area.name}</strong>
-              <p>
-                {groceries.filter(
-                  (item) => item.storage_location === area.name
-                ).length} items
-              </p>
+
+      {showLoginPrompt && (
+        <div className="login-prompt-overlay">
+          <div
+            className="login-prompt-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="login-prompt-title"
+          >
+            <h2 id="login-prompt-title">🔒 Want to use My Pantry?</h2>
+
+            <p>
+              Log in or create an account to add, edit,
+              or remove pantry items.
+            </p>
+
+            <div className="login-prompt-actions">
+              <Link to="/login">Sign In / Sign Up</Link>
+
+              <button
+                type="button"
+                onClick={() => setShowLoginPrompt(false)}
+              >
+                Maybe Later
+              </button>
             </div>
           </div>
-        ))}
-      </aside>
+        </div>
+      )}
     </div>
   );
 }

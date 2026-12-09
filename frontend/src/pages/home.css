@@ -122,3 +122,28 @@
     grid-template-columns: 1fr;
   }
 }
+.expiration-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.expiration-summary-card {
+  display: flex;
+  flex-direction: column;
+  padding: 22px;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.expiration-summary-card span {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.expiration-summary-card strong {
+  font-size: 36px;
+  margin-top: 12px;
+}
