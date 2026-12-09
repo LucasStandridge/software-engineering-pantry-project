@@ -8,6 +8,7 @@ from backend.services.grocery_list import PersistentGroceryList
 from backend.errors import register_error_handlers
 from backend.routes.food_search import food_search_bp
 from backend.routes.inventory import inventory_bp
+from backend.routes.sustainability import sustainability_bp
 
 def create_app(test_config = None):
     """Create and configure the application."""
@@ -30,6 +31,7 @@ def create_app(test_config = None):
 
     app.register_blueprint(food_search_bp)
     app.register_blueprint(inventory_bp)
+    app.register_blueprint(sustainability_bp)
 
     # Resolve grocery storage independently for each authenticated request.
     def grocery_list():

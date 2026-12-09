@@ -1,0 +1,290 @@
+/* Sustainability analytics dashboard */
+
+.sustainability-page {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  min-width: 0;
+  color: #34442c;
+}
+
+.sustainability-heading h1 {
+  margin: 0 0 8px;
+  font-size: 2rem;
+}
+
+.sustainability-heading p {
+  margin: 0;
+  color: #64735c;
+}
+
+.sustainability-period {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #64735c;
+}
+
+.sustainability-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sustainability-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  background: #f4f7ef;
+  border: 1px solid #dce5d4;
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.sustainability-metric p {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.sustainability-metric strong {
+  font-size: 2rem;
+  line-height: 1.2;
+  color: #3f754a;
+  overflow-wrap: anywhere;
+}
+
+.sustainability-metric small {
+  color: #64735c;
+  line-height: 1.5;
+}
+
+.sustainability-panel {
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #dce5d4;
+  border-radius: 16px;
+  min-width: 0;
+}
+
+.sustainability-panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.3rem;
+}
+
+.sustainability-panel p {
+  color: #64735c;
+  line-height: 1.6;
+}
+
+.sustainability-panel a {
+  color: #3f754a;
+  font-weight: 600;
+}
+
+.sustainability-panel button {
+  padding: 10px 16px;
+  border: 1px solid #cbd5c0;
+  border-radius: 8px;
+  background: #e4edda;
+  color: #34442c;
+  cursor: pointer;
+}
+
+.sustainability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin: 20px 0;
+  font-size: 0.85rem;
+}
+
+.sustainability-legend span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sustainability-legend span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.consumed-legend::before {
+  background: #519467;
+}
+
+.wasted-legend::before {
+  background: #b87e57;
+}
+
+.sustainability-chart {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(58px, 1fr));
+  gap: 10px;
+  overflow-x: auto;
+  padding: 16px 0;
+}
+
+.sustainability-week {
+  min-width: 0;
+  text-align: center;
+}
+
+.sustainability-week small {
+  display: block;
+  margin-top: 10px;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: #64735c;
+}
+
+.sustainability-bars {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 5px;
+  height: 180px;
+  border-bottom: 1px solid #dce5d4;
+}
+
+.sustainability-bar-column {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  width: 40%;
+  max-width: 32px;
+}
+
+.sustainability-bar {
+  position: relative;
+  width: 100%;
+  border-radius: 5px 5px 0 0;
+}
+
+.sustainability-bar.consumed {
+  background: #519467;
+}
+
+.sustainability-bar.wasted {
+  background: #b87e57;
+}
+
+.sustainability-bar span {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.75rem;
+  color: #34442c;
+  font-weight: 600;
+}
+
+.sustainability-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+}
+
+.sustainability-table th,
+.sustainability-table td {
+  text-align: left;
+  padding: 12px 8px;
+  border-bottom: 1px solid #e4ebdf;
+  overflow-wrap: anywhere;
+}
+
+.sustainability-table th {
+  font-size: 0.85rem;
+  color: #64735c;
+}
+
+.sustainability-achievements {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.achievement-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  border: 1px solid #dce5d4;
+  border-radius: 14px;
+  background: #f8faf5;
+}
+
+.achievement-card.earned {
+  border-color: #82ad83;
+  background: #edf5e8;
+}
+
+.achievement-card.locked .achievement-icon {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.achievement-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #e4edda;
+  font-size: 1.8rem;
+}
+
+.achievement-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.achievement-card p {
+  flex: 1;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.achievement-card progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #519467;
+}
+
+.achievement-card small {
+  color: #64735c;
+}
+
+.sustainability-note {
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #64735c;
+}
+
+@media (max-width: 1100px) {
+  .sustainability-metrics,
+  .sustainability-achievements {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .sustainability-metrics,
+  .sustainability-achievements {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sustainability-panel {
+    padding: 16px;
+  }
+
+  .sustainability-heading h1 {
+    font-size: 1.6rem;
+  }
+}
