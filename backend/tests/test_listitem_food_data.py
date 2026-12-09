@@ -74,9 +74,20 @@ def test_grocerylist_accepts_structured_usda_food_data():
 def test_create_item_api_stores_usda_food_data():
     """Verify POST /api/items stores the supplied USDA food data."""
     from backend.app import create_app
+    from backend.extensions import db
 
-    app = create_app({"TESTING": True})
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SUPABASE_URL": "http://supabase.test",
+        "SUPABASE_PUBLISHABLE_KEY": "test-key",
+    })
+
+    with app.app_context():
+        db.create_all()
+
     client = app.test_client()
+    client.environ_base["HTTP_AUTHORIZATION"] = "Bearer token-a"
 
     food_data = {
         "fdc_id": 123456,
@@ -99,9 +110,20 @@ def test_create_item_api_stores_usda_food_data():
 def test_create_item_api_rejects_invalid_usda_data():
     """Reject malformed USDA food data without creating an item."""
     from backend.app import create_app
+    from backend.extensions import db
 
-    app = create_app({"TESTING": True})
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SUPABASE_URL": "http://supabase.test",
+        "SUPABASE_PUBLISHABLE_KEY": "test-key",
+    })
+
+    with app.app_context():
+        db.create_all()
+
     client = app.test_client()
+    client.environ_base["HTTP_AUTHORIZATION"] = "Bearer token-a"
 
     response = client.post(
         "/api/items",

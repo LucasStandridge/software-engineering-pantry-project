@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
+import { authenticatedFetch } from "./lib/authenticatedFetch.js";
 
-async function fetchItems() {
-    const response = await fetch("/api/items");
+async function fetchItems(token) {
+    const response = await authenticatedFetch(token, "/api/items");
 
     if (!response.ok) {
         throw new Error("Could not load the list");
@@ -12,6 +13,51 @@ async function fetchItems() {
 }
 
 export default function GroceryList() {
+    const [session, setSession] = useState(undefined);
+
+    useEffect(() => {
+        let active = true;
+        let authEventReceived = false;
+
+        const { data: { subscription } } =
+            supabase.auth.onAuthStateChange((_event, nextSession) => {
+                authEventReceived = true;
+                if (active) setSession(nextSession);
+            });
+
+        supabase.auth.getSession()
+            .then(({ data }) => {
+                if (active && !authEventReceived) {
+                    setSession(data.session);
+                }
+            })
+            .catch(() => {
+                if (active && !authEventReceived) setSession(null);
+            });
+
+        return () => {
+            active = false;
+            subscription.unsubscribe();
+        };
+    }, []);
+
+    if (session === undefined) {
+        return <p>Checking your login...</p>;
+    }
+
+    if (!session?.access_token) {
+        return <p>Please log in to access your grocery list.</p>;
+    }
+
+    return (
+        <AuthenticatedGroceryList
+            key={session.access_token}
+            token={session.access_token}
+        />
+    );
+}
+
+function AuthenticatedGroceryList({ token }) {
     const [items, setItems] = useState([]); // what the list shows
     const [name, setName] = useState("");   // what is typed in the box
     const [error, setError] = useState(""); // message to show, if any
@@ -24,7 +70,7 @@ export default function GroceryList() {
     const postFood = async () => {
         setError("");
         try {
-            const response = await fetch("/api/items", {
+            const response = await authenticatedFetch(token, "/api/items", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -48,7 +94,7 @@ export default function GroceryList() {
             setName("");
             setSelectedFood(null);
             setFoodMatches([]);
-            setItems(await fetchItems());
+            setItems(await fetchItems(token));
         } catch (err) {
             setError("Could not reach the server");
         }
@@ -84,7 +130,7 @@ export default function GroceryList() {
         setError("");
 
         try{
-            const response = await fetch(`/api/items/${item_id}/${method}`, {
+            const response = await authenticatedFetch(token, `/api/items/${item_id}/${method}`, {
                 method: "POST",
             });
             
@@ -93,7 +139,7 @@ export default function GroceryList() {
                 setError(body.error || "Something went wrong");
                 return;
             }
-            setItems(await fetchItems());
+            setItems(await fetchItems(token));
         } catch (err) {
             setError("Could not reach the server");
         }
@@ -103,7 +149,7 @@ export default function GroceryList() {
         setError("");
 
         try{
-            const response = await fetch(`/api/items/${item_id}/delete`,{
+            const response = await authenticatedFetch(token, `/api/items/${item_id}/delete`,{
                 method: "DELETE"
             });
 
@@ -112,7 +158,7 @@ export default function GroceryList() {
                 setError(body.error || "Something went wrong");
                 return;
             }
-            setItems(await fetchItems());
+            setItems(await fetchItems(token));
         }catch (err){
             setError("Could not reach the server");
         }
@@ -122,7 +168,7 @@ export default function GroceryList() {
         setError("")
 
         try{
-            const response = await fetch(`/api/items/${item_id}/toggle-checked`,{
+            const response = await authenticatedFetch(token, `/api/items/${item_id}/toggle-checked`,{
                 method: "POST"
             });
             if (!response.ok){
@@ -130,7 +176,7 @@ export default function GroceryList() {
                 setError(body.error || "Something went wrong")
                 return;
             }
-            setItems(await fetchItems())
+            setItems(await fetchItems(token))
         }catch(err){
             setError("Could not reach server")
         }
@@ -144,75 +190,32 @@ export default function GroceryList() {
         setIsTransferring(true);
 
         try {
-            const { data: { user }, error: authError } =
-                await supabase.auth.getUser();
+            const response = await authenticatedFetch(
+                token,
+                "/api/items/complete",
+                { method: "POST" }
+            );
 
-            if (authError || !user) {
-                setError("Please log in before completing your list.");
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                const message = typeof body.error === "string"
+                    ? body.error
+                    : body.error?.message;
+
+                setError(message || "Could not complete the grocery list.");
                 return;
-            }
-
-            for (const item of items) {
-                if (!item.checked_off) continue;
-
-                const valid_item = transformItemsIntoInventoryUsable(
-                    item, user.id
-                );
-
-                const response = await fetch("/api/inventory", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(valid_item),
-                });
-
-                if (!response.ok) {
-                    const body = await response.json().catch(() => ({}));
-                    setError(body.error?.message || "Could not save inventory item");
-                    return;
-                }
-
-                const removed = await fetch(`/api/items/${item.id}/delete`, {
-                    method: "DELETE",
-                });
-
-                if (!removed.ok) {
-                    setError("Item saved to pantry but could not be removed from the grocery list.");
-                    return;
-                }
             }
         } catch {
             setError("Could not complete the grocery list.");
         } finally {
             try {
-                setItems(await fetchItems());
+                setItems(await fetchItems(token));
             } catch {
                 setError("Could not refresh the grocery list.");
             }
 
             setIsTransferring(false);
         }
-    };
-
-    const transformItemsIntoInventoryUsable = (item, userId) => {
-        const location = item.storage_location?.location
-            ?? item.storage_location
-            ?? "refrigerator";
-
-        const storageLocations = {
-            refrigerator: "Fridge",
-            freezer: "Freezer",
-            pantry: "Dry Pantry",
-        };
-
-        return {
-            name: item.name,
-            quantity: item.quantity,
-            unit: "each",
-            storage_location:
-                storageLocations[String(location).toLowerCase()] ?? "Fridge",
-            category: item.data?.food_category || "Other",
-            user_id: userId,
-        };
     };
 
     const handleLocationChange = async (e, item_id) => {
@@ -226,7 +229,7 @@ export default function GroceryList() {
         );
         
         try{
-            const response = await fetch(`/api/items/${item_id}/storage-location`,{
+            const response = await authenticatedFetch(token, `/api/items/${item_id}/storage-location`,{
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({location: newLocation})
@@ -241,10 +244,20 @@ export default function GroceryList() {
         }
     }
     useEffect(() => {
-        fetchItems()
-            .then(setItems)
-            .catch(() => setError("Could not load the list"));
-    }, []);
+        let active = true;
+
+        fetchItems(token)
+            .then(data => {
+                if (active) setItems(data);
+            })
+            .catch(() => {
+                if (active) setError("Could not load the list");
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [token]);
 
     return (
         <>
