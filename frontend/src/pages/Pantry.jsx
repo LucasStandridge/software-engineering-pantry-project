@@ -1,3 +1,4 @@
+import { getStorageSection } from "../lib/pantryStorage.js";
 import { useEffect, useState } from 'react';
 import './pantry.css';
 import { supabase } from '../lib/supabase.js';
@@ -37,6 +38,17 @@ const demoGroceries = [
   },
 ];
 export default function Pantry() {
+  const { user } = useOutletContext();
+
+  return (
+    <PantryContent
+      key={user?.id ?? "guest"}
+      userId={user?.id ?? null}
+    />
+  );
+}
+
+function PantryContent({ userId }) {
   const [groceries, setGroceries] = useState([]);
   const [error, setError] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -47,74 +59,69 @@ export default function Pantry() {
   const [unit, setUnit] = useState('each');
   const [storageLocation, setStorageLocation] = useState('Dry Pantry');
   const [category, setCategory] = useState('Other');
-  const { user } = useOutletContext();
-  const userId = user?.id ?? null;
 
   useEffect(() => {
-    // Wait until Supabase finishes checking login status.
-    if (userId === undefined) return;
-
-    // Visitors see sample groceries only.
     if (!userId) {
       setGroceries(demoGroceries);
       setError("");
       return;
-      }
+    }
+
+    const controller = new AbortController();
 
     async function loadGroceries() {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const { data: { session } } =
+          await supabase.auth.getSession();
 
-          if (!session?.access_token) {
-            throw new Error("Please log in to view your pantry.");
-          }
+        if (!session?.access_token ||
+            session.user?.id !== userId) {
+          throw new Error("Please log in to view your pantry.");
+        }
 
-          const response = await fetch("/api/inventory", {
-            headers: {
-              Authorization: `Bearer ${session.access_token}`,
-            },
-          });
+        if (controller.signal.aborted) return;
+
+        const response = await fetch("/api/inventory", {
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
-            throw new Error("Failed to load inventory");
-          }
+          throw new Error("Failed to load inventory");
+        }
 
-          const data = await response.json();
+        const data = await response.json();
 
-          setGroceries(
-            data.items.map((item) => ({
-              item_id: item.item_id,
-              name: item.name,
-              quantity: item.quantity,
-              expires: item.expiration_date || "Not set",
-              storage_location: item.storage_location,
-              icon: "🛒",
-            }))
-          );
+        if (controller.signal.aborted) return;
 
-          setError("");
-        } catch (err) {
+        setGroceries(
+          data.items.map((item) => ({
+            item_id: item.item_id,
+            name: item.name,
+            quantity: item.quantity,
+            expires: item.expiration_date || "Not set",
+            storage_location: item.storage_location,
+            icon: "🛒",
+          }))
+        );
+
+        setError("");
+      } catch (err) {
+        if (!controller.signal.aborted) {
           setError(err.message);
         }
       }
+    }
 
-  loadGroceries();
-}, [userId]);
+    loadGroceries();
+
+    return () => controller.abort();
+  }, [userId]);
 
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
-    });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setUserId(session?.user?.id ?? null);
-      }
-    );
-
-    return () => subscription.unsubscribe();
-  }, []);
 
     const removePantryItem = async (itemId) => {
       if (!userId) {
@@ -127,7 +134,7 @@ export default function Pantry() {
   try {
   const { data: { session } } = await supabase.auth.getSession();
 
-  if (!session?.access_token) {
+  if (!session?.access_token || session.user?.id !== userId) {
     setError("Please log in to remove groceries.");
     return;
   }
@@ -169,7 +176,7 @@ export default function Pantry() {
             onClick={async () => {
                 const { data: { session } } = await supabase.auth.getSession();
 
-                if (!session?.user) {
+                if (!session?.user || session.user.id !== userId) {
                   setShowLoginPrompt(true);
                   return;
                 }
@@ -190,7 +197,7 @@ export default function Pantry() {
 try {
   const { data: { session } } = await supabase.auth.getSession();
 
-  if (!session?.access_token) {
+  if (!session?.access_token || session.user?.id !== userId) {
     setError("Please log in to add groceries.");
     return;
   }
@@ -360,9 +367,14 @@ try {
 
 
 <div className="pantry-storage-sections">
-  {storageAreas.map((area) => {
+  {[
+    ...storageAreas,
+    ...(groceries.some(
+      (item) => getStorageSection(item.storage_location) === "Other Storage"
+    ) ? [{ name: "Other Storage", icon: "📦" }] : []),
+  ].map((area) => {
     const areaItems = groceries.filter(
-      (item) => item.storage_location === area.name
+      (item) => getStorageSection(item.storage_location) === area.name
     );
 
     return (

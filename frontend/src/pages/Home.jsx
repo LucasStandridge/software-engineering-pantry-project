@@ -1,132 +1,147 @@
-
-import { Link } from "react-router-dom";
-import "./home.css";
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
+import { getActiveDashboardResult } from "../lib/dashboardSession.js";
+import "./home.css";
 
-export default function Home() {    const { user } = useOutletContext();
-    const [expiringItems, setExpiringItems] = useState([]);
-    const [loadingExpirations, setLoadingExpirations] = useState(false);
-    const [expirationCounts, setExpirationCounts] = useState({});
-    const [countsError, setCountsError] = useState("");
+// Statuses the backend (services/expiration.py) classifies as needing attention:
+// expired, or expiring within its warning window (3 days).
+const NEEDS_ATTENTION = ["expired", "expiring_soon"];
+const MAX_EXPIRING_SHOWN = 5;
 
-    useEffect(() => {
-      let cancelled = false;
+function formatDate(value) {
+  return new Date(value + "T00:00:00").toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
-      async function loadExpiringItems() {
-        if (!user) {
-          setExpiringItems([]);
-          return;
-        }
+export default function Home() {
+  // undefined = still checking login, null = logged out, object = logged in
+  const [session, setSession] = useState(undefined);
+  const [result, setResult] = useState(null);
 
-        setLoadingExpirations(true);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
 
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) =>
+      setSession(nextSession)
+    );
 
-          if (!session?.access_token) {
-            throw new Error("No active session");
-          }
+    return () => subscription.unsubscribe();
+  }, []);
 
-          const response = await fetch("/api/inventory", {
-            headers: {
-              Authorization: `Bearer ${session.access_token}`,
-            },
-          });
+  const token = session?.access_token;
 
-          if (!response.ok) {
-            throw new Error("Failed to load pantry inventory");
-          }
+  // Only display results belonging to the active session.
+  const activeResult = getActiveDashboardResult(token, result);
+  const summary = activeResult?.summary ?? null;
+  const error = activeResult?.error ?? "";
 
-          const data = await response.json();
-
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-
-          const upcoming = (data.items ?? [])
-            .filter((item) => {
-              if (!item.expiration_date) return false;
-
-              const expiration = new Date(
-                `${item.expiration_date.slice(0, 10)}T00:00:00`
-              );
-
-              const daysLeft = Math.round(
-                (expiration - today) / 86400000
-              );
-
-              return daysLeft >= 0 && daysLeft <= 7;
-            })
-            .sort((a, b) =>
-              a.expiration_date.localeCompare(b.expiration_date)
-            );
-
-          if (!cancelled) setExpiringItems(upcoming);
-        } catch (error) {
-          console.error("Could not load expiring items:", error);
-          if (!cancelled) setExpiringItems([]);
-        } finally {
-          if (!cancelled) setLoadingExpirations(false);
-        }
-      }
-
-      loadExpiringItems();
-
-      return () => {
-        cancelled = true;
-      };
-    }, [user]);
-
-  const cards = [
-    { title: "Pantry Items", icon: "📦", path: "/pantry" },
-    { title: "Grocery Lists", icon: "🛒", path: "/grocerylist" },
-    { title: "Expiring Soon", icon: "⏰", path: "/pantry" },
-    { title: "Recipes", icon: "📖", path: "/recipes" },
-  ];
-useEffect(() => {
-  let cancelled = false;
-
-  async function loadCounts() {
-    if (!user) {
-      setExpirationCounts({});
+  useEffect(() => {
+    if (!token) {
+      setResult(null);
       return;
     }
 
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
+    const controller = new AbortController();
+    setResult(null);
 
-      if (!session?.access_token) {
-        throw new Error("Please log in.");
-      }
-
-      const response = await fetch("/api/inventory/expiration-summary", {
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-        },
+    fetch("/api/inventory/expiration-summary", {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load your pantry.");
+        return response.json();
+      })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setResult({ token, summary: data, error: "" });
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && err.name !== "AbortError") {
+          setResult({
+            token,
+            summary: null,
+            error: "Could not load your pantry. Refresh the page to try again.",
+          });
+        }
       });
 
-      if (!response.ok) {
-        throw new Error("Could not load expiration counts.");
-      }
+    return () => controller.abort();
+  }, [token]);
 
-      const data = await response.json();
+  const loggedOut = session === null;
+  const loading =
+    session === undefined || (Boolean(token) && !summary && !error);
 
-      if (!cancelled) {
-        setExpirationCounts(data.counts || {});
-        setCountsError("");
-      }
-    } catch (error) {
-      if (!cancelled) setCountsError(error.message);
-    }
+  // What a stat card shows: a placeholder while loading, a dash when there is no data.
+  const show = (value) => (loading ? "…" : loggedOut || error ? "—" : value);
+
+  const counts = summary?.counts;
+
+  // The API returns items in ID order, so sort by date here. Expired items
+  // have the earliest dates and come first.
+  const expiringItems = (summary?.items ?? [])
+    .filter((item) => NEEDS_ATTENTION.includes(item.expiration_status))
+    .sort((a, b) => a.expiration_date.localeCompare(b.expiration_date))
+    .slice(0, MAX_EXPIRING_SHOWN);
+
+  const cards = [
+    {
+      title: "Pantry Items",
+      icon: "📦",
+      path: "/pantry",
+      value: show(summary?.total),
+    },
+    { title: "Grocery Lists", icon: "🛒", path: "/grocerylist" },
+    {
+      title: "Expiring Soon",
+      icon: "⏰",
+      path: "/expirations",
+      value: show(counts?.expiring_soon),
+      note: counts?.expired > 0 ? `${counts.expired} expired` : null,
+    },
+    { title: "Recipes", icon: "📖", path: "/recipes" },
+  ];
+
+  let expiringContent;
+  if (loggedOut) {
+    expiringContent = (
+      <p>
+        Log in to see what is about to expire. <Link to="/login">Log in →</Link>
+      </p>
+    );
+  } else if (error) {
+    expiringContent = <p role="alert">{error}</p>;
+  } else if (loading) {
+    expiringContent = <p>Loading your pantry…</p>;
+  } else if (expiringItems.length === 0) {
+    expiringContent = <p>Nothing is expiring soon.</p>;
+  } else {
+    expiringContent = (
+      <ul className="dashboard-expiring-list">
+        {expiringItems.map((item) => (
+          <li
+            key={item.item_id}
+            className={`dashboard-expiring-item ${item.expiration_status}`}
+          >
+            <strong>{item.name}</strong>
+            <span>
+              {item.expiration_status === "expired" ? "Expired " : "Expires "}
+              {formatDate(item.expiration_date)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
   }
 
-  loadCounts();
-
-  return () => {
-    cancelled = true;
-  };
-}, [user]);
   return (
     <div className="dashboard">
       <div className="dashboard-heading">
@@ -176,23 +191,23 @@ useEffect(() => {
       </span>
 
       <strong style={{ color: category.color }}>
-        {expirationCounts[category.key] ?? 0}
+        {show(counts?.[category.key] ?? 0)}
       </strong>
     </Link>
   ))}
 </div>
-
-{countsError && <p role="alert">{countsError}</p>}
-
-
-
-
 
       <div className="dashboard-stats">
         {cards.map((card) => (
           <Link to={card.path} className="dashboard-stat" key={card.title}>
             <span className="dashboard-stat-icon">{card.icon}</span>
             <h3>{card.title}</h3>
+            {card.value !== undefined && (
+              <span className="dashboard-stat-value">{card.value}</span>
+            )}
+            {card.note && (
+              <span className="dashboard-stat-note">{card.note}</span>
+            )}
             <span className="dashboard-stat-link">View details →</span>
           </Link>
         ))}
@@ -218,28 +233,10 @@ useEffect(() => {
         </section>
 
         <section className="dashboard-section">
-
-            <h3>⏰ Expiring Soon</h3>
-      {!user ? (
-        <p>Log in to see your expiring pantry items.</p>
-      ) : loadingExpirations ? (
-        <p>Checking your pantry...</p>
-      ) : expiringItems.length === 0 ? (
-        <p>No items expiring in the next 7 days.</p>
-      ) : (
-        <ul>
-          {expiringItems.map((item) => (
-            <li key={item.item_id}>
-              <strong>{item.name}</strong>
-              {" — "}
-              {item.expiration_date.slice(0, 10)}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <Link to="/pantry">View Pantry →</Link>
-    </section>
+          <h3>⏰ Expiring Soon</h3>
+          {expiringContent}
+          <Link to="/expirations">View all expirations →</Link>
+        </section>
       </div>
     </div>
   );

@@ -11,6 +11,13 @@ async function fetchItems() {
     return data.items; 
 }
 
+// Inventory routes return errors as {error: {code, message}}, but auth failures
+// come back as {error: "text"}. Handle both so an object is never rendered.
+function errorMessage(body, fallback) {
+    if (typeof body?.error === "string") return body.error;
+    return body?.error?.message || fallback;
+}
+
 export default function GroceryList() {
     const [items, setItems] = useState([]); // what the list shows
     const [name, setName] = useState("");   // what is typed in the box
@@ -144,10 +151,10 @@ export default function GroceryList() {
         setIsTransferring(true);
 
         try {
-            const { data: { user }, error: authError } =
-                await supabase.auth.getUser();
+            // The inventory API needs the login token on every request.
+            const { data: { session } } = await supabase.auth.getSession();
 
-            if (authError || !user) {
+            if (!session?.access_token) {
                 setError("Please log in before completing your list.");
                 return;
             }
@@ -155,19 +162,20 @@ export default function GroceryList() {
             for (const item of items) {
                 if (!item.checked_off) continue;
 
-                const valid_item = transformItemsIntoInventoryUsable(
-                    item, user.id
-                );
+                const valid_item = transformItemsIntoInventoryUsable(item);
 
                 const response = await fetch("/api/inventory", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${session.access_token}`,
+                    },
                     body: JSON.stringify(valid_item),
                 });
 
                 if (!response.ok) {
                     const body = await response.json().catch(() => ({}));
-                    setError(body.error?.message || "Could not save inventory item");
+                    setError(errorMessage(body, "Could not save inventory item"));
                     return;
                 }
 
@@ -193,7 +201,7 @@ export default function GroceryList() {
         }
     };
 
-    const transformItemsIntoInventoryUsable = (item, userId) => {
+    const transformItemsIntoInventoryUsable = (item) => {
         const location = item.storage_location?.location
             ?? item.storage_location
             ?? "refrigerator";
@@ -211,7 +219,6 @@ export default function GroceryList() {
             storage_location:
                 storageLocations[String(location).toLowerCase()] ?? "Fridge",
             category: item.data?.food_category || "Other",
-            user_id: userId,
         };
     };
 
