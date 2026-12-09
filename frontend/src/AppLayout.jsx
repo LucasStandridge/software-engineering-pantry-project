@@ -46,7 +46,9 @@ export default function AppLayout() {
           <NavLink to="/expirations">📅 Expirations</NavLink>
           <NavLink to="/grocerylist">🛒 Grocery Lists</NavLink>
           <NavLink to="/recipes">📖 My Recipes</NavLink>
-          <NavLink to="/login">🔐 Login</NavLink>
+           {!user && (
+           <NavLink to="/login">🔐 Login</NavLink>
+            )}
         </nav>
 
         <div className="app-sidebar-footer">
@@ -78,7 +80,7 @@ export default function AppLayout() {
         </header>
 
         <main className="app-content">
-          <Outlet />
+          <Outlet context={{ user}} />
         </main>
       </div>
     </div>

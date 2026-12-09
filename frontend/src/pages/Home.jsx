@@ -149,6 +149,54 @@ export default function Home() {
         <p>Everything happening in your kitchen, all in one place.</p>
       </div>
 
+      <div className="expiration-summary-cards">
+  {[
+    {
+      key: "expired",
+      title: "Expired",
+      color: "#dc2626",
+      background: "#fef2f2",
+    },
+    {
+      key: "expiring_soon",
+      title: "Expiring Soon",
+      color: "#d97706",
+      background: "#fffbeb",
+    },
+    {
+      key: "fresh",
+      title: "Fresh",
+      color: "#16a34a",
+      background: "#f0fdf4",
+    },
+    {
+      key: "unknown",
+      title: "No Expiration Date",
+      color: "#64748b",
+      background: "#f1f5f9",
+    },
+  ].map((category) => (
+    <Link
+      key={category.key}
+      to="/expirations"
+      className="expiration-summary-card"
+      style={{
+        background: category.background,
+        borderColor: "#e2e8f0",
+        textDecoration: "none",
+      }}
+    >
+      <span style={{ color: category.color }}>
+        {category.title}
+      </span>
+
+      <strong style={{ color: category.color }}>
+        {show(counts?.[category.key] ?? 0)}
+      </strong>
+    </Link>
+  ))}
+</div>
+
       <div className="dashboard-stats">
         {cards.map((card) => (
           <Link to={card.path} className="dashboard-stat" key={card.title}>

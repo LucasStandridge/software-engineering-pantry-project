@@ -1,3 +1,5 @@
+import { getStorageSection } from "../lib/pantryStorage.js";
+import { Link } from "react-router-dom";
 import { useEffect, useState } from 'react';
 import './pantry.css';
 import { supabase } from '../lib/supabase.js';
@@ -80,6 +82,7 @@ function PantryContent({ userId }) {
   const [groceries, setGroceries] = useState([]);
   const [error, setError] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [newItem, setNewItem] = useState('');
   const [expirationDate, setExpirationDate] = useState('');
   const [quantity, setQuantity] = useState(1);
@@ -93,63 +96,72 @@ function PantryContent({ userId }) {
   const [lifecycleMessage, setLifecycleMessage] = useState("");
 
   useEffect(() => {
-    // Wait until Supabase finishes checking login status.
-    if (userId === undefined) return;
-
-    // Visitors see sample groceries only.
     if (!userId) {
       setGroceries(demoGroceries);
       setError("");
       return;
-      }
+    }
+
+    const controller = new AbortController();
 
     async function loadGroceries() {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const { data: { session } } =
+          await supabase.auth.getSession();
 
-          if (!session?.access_token || session.user?.id !== userId) {
-            throw new Error("Please log in to view your pantry.");
-          }
+        if (!session?.access_token ||
+            session.user?.id !== userId) {
+          throw new Error("Please log in to view your pantry.");
+        }
 
-          const response = await fetch("/api/inventory", {
-            headers: {
-              Authorization: `Bearer ${session.access_token}`,
-            },
-          });
+        if (controller.signal.aborted) return;
+
+        const response = await fetch("/api/inventory", {
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          signal: controller.signal,
+        });
 
         if (!response.ok) {
-            throw new Error("Failed to load inventory");
-          }
+          throw new Error("Failed to load inventory");
+        }
 
-          const data = await response.json();
+        const data = await response.json();
 
-          setGroceries(
-            data.items.map((item) => ({
-              item_id: item.item_id,
-              name: item.name,
-              quantity: item.quantity,
-              unit: item.unit,
-              expires: item.expiration_date || "Not set",
-              storage_location: item.storage_location,
-              icon: "🛒",
-            }))
-          );
+        if (controller.signal.aborted) return;
 
-          setError("");
-        } catch (err) {
+        setGroceries(
+          data.items.map((item) => ({
+            item_id: item.item_id,
+            name: item.name,
+            quantity: item.quantity,
+            unit: item.unit,
+            expires: item.expiration_date || "Not set",
+            storage_location: item.storage_location,
+            icon: "🛒",
+          }))
+        );
+
+        setError("");
+      } catch (err) {
+        if (!controller.signal.aborted) {
           setError(err.message);
         }
       }
+    }
 
-  loadGroceries();
-}, [userId]);
+    loadGroceries();
+
+    return () => controller.abort();
+  }, [userId]);
 
 
 
 
   const openLifecycleForm = (item, eventType) => {
     if (!userId) {
-      setError("Please log in to manage your pantry.");
+      setShowLoginPrompt(true);
       return;
     }
 
@@ -259,7 +271,7 @@ function PantryContent({ userId }) {
                 const { data: { session } } = await supabase.auth.getSession();
 
                 if (!session?.user || session.user.id !== userId) {
-                  setError("🔒 Log in to use your pantry.");
+                  setShowLoginPrompt(true);
                   return;
                 }
 
@@ -511,13 +523,57 @@ try {
           </form>
         )}
 
-        <div className="pantry-items">
-          {groceries.map((item) => (
-            <div className="pantry-item" key={item.item_id}>
-              <span className="pantry-item-icon">{item.icon}</span>
-              <h3>{item.name}</h3>
-              <p>{item.quantity} {item.unit || "each"}</p>
-              <small>Expires {item.expires}</small>
+        <div className="pantry-storage-sections">
+  {[
+    ...storageAreas,
+    ...(groceries.some(
+      (item) => getStorageSection(item.storage_location) === "Other Storage"
+    ) ? [{ name: "Other Storage", icon: "📦" }] : []),
+  ].map((area) => {
+    const areaItems = groceries.filter(
+      (item) => getStorageSection(item.storage_location) === area.name
+    );
+
+    return (
+      <section className="pantry-storage-section" key={area.name}>
+        <div className="pantry-storage-header">
+          <div className="pantry-storage-title">
+            <span>{area.icon}</span>
+            <h2>{area.name}</h2>
+          </div>
+
+          <span className="pantry-storage-count">
+            {areaItems.length} {areaItems.length === 1 ? "item" : "items"}
+          </span>
+        </div>
+
+        {areaItems.length === 0 ? (
+          <p className="pantry-storage-empty">
+            No items stored here yet.
+          </p>
+        ) : (
+          <div className="pantry-storage-list">
+            {areaItems.map((item) => (
+              <div className="pantry-storage-row" key={item.item_id}>
+                <span className="pantry-storage-item-icon">
+                  {item.icon || "🛒"}
+                </span>
+
+                <div className="pantry-storage-item-details">
+                  <h3>{item.name}</h3>
+                  <p>Quantity: {item.quantity} {item.unit || "each"}</p>
+                  <small>Expires: {item.expires}</small>
+                </div>
+
+                <div className="pantry-item-actions">
+                  <button
+                    type="button"
+                    className="edit-pantry-item"
+                    disabled
+                    title="Editing coming soon"
+                  >
+                    ✏️ Edit
+                  </button>
 
 {userId && (
   <div className="lifecycle-actions">
@@ -537,9 +593,26 @@ try {
     ))}
   </div>
 )}
-            </div>
-          ))}
-        </div>
+    {!userId && (
+      <button
+        type="button"
+        className="remove-pantry-item"
+        onClick={() => setShowLoginPrompt(true)}
+      >
+        Manage item
+      </button>
+    )}
+
+                </div>
+
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  })}
+</div>
 
         <h2>Expiring Soon</h2>
         <div className="expiring-list">
@@ -563,22 +636,34 @@ try {
         </div>
       </main>
 
-      <aside className="pantry-sidebar">
-        <h2>My Inventory</h2>
-          {storageAreas.map((area) => (
-          <div className="storage-item" key={area.name}>
-            <span>{area.icon}</span>
-            <div>
-              <strong>{area.name}</strong>
-              <p>
-                {groceries.filter(
-                  (item) => item.storage_location === area.name
-                ).length} items
-              </p>
+      {showLoginPrompt && (
+        <div className="login-prompt-overlay">
+          <div
+            className="login-prompt-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="login-prompt-title"
+          >
+            <h2 id="login-prompt-title">🔒 Want to use My Pantry?</h2>
+
+            <p>
+              Log in or create an account to add, edit,
+              or remove pantry items.
+            </p>
+
+            <div className="login-prompt-actions">
+              <Link to="/login">Sign In / Sign Up</Link>
+
+              <button
+                type="button"
+                onClick={() => setShowLoginPrompt(false)}
+              >
+                Maybe Later
+              </button>
             </div>
           </div>
-        ))}
-      </aside>
+        </div>
+      )}
     </div>
   );
 }
