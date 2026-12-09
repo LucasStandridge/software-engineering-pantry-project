@@ -102,34 +102,20 @@ export default function Pantry() {
 }, [userId]);
 
 
-
   useEffect(() => {
-    async function loadGroceries() {
-      try {
-        const response = await fetch('/api/inventory');
-        if (!response.ok) {
-          throw new Error('Failed to load inventory');
-        }
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUserId(session?.user?.id ?? null);
+    });
 
-        const data = await response.json();
-
-        setGroceries(
-          data.items.map((item) => ({
-            item_id: item.item_id,
-            name: item.name,
-            quantity: item.quantity,
-            expires: item.expiration_date || 'Not set',
-            storage_location: item.storage_location,
-            icon: '🛒',
-          }))
-        );
-      } catch (err) {
-        setError(err.message);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUserId(session?.user?.id ?? null);
       }
-    }
+    );
 
-    loadGroceries();
+    return () => subscription.unsubscribe();
   }, []);
+
     const removePantryItem = async (itemId) => {
       if (!userId) {
       setShowLoginPrompt(true);

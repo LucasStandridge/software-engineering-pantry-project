@@ -16,11 +16,17 @@ def client():
     app = create_app({
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+        "SUPABASE_URL": "http://supabase.test",
+        "SUPABASE_PUBLISHABLE_KEY": "test-key",
     })
 
     with app.app_context():
         db.create_all()
-        yield app.test_client()
+
+        test_client = app.test_client()
+        test_client.environ_base["HTTP_AUTHORIZATION"] = "Bearer token-a"
+        yield test_client
+
         db.session.remove()
         db.drop_all()
 
