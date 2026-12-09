@@ -12,6 +12,13 @@ async function fetchItems(token) {
     return data.items; 
 }
 
+// Inventory routes return errors as {error: {code, message}}, but auth failures
+// come back as {error: "text"}. Handle both so an object is never rendered.
+function errorMessage(body, fallback) {
+    if (typeof body?.error === "string") return body.error;
+    return body?.error?.message || fallback;
+}
+
 export default function GroceryList() {
     const [session, setSession] = useState(undefined);
 
