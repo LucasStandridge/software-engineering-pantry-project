@@ -1,103 +1,236 @@
-# PantryPlanner Inventory Database Schema
+# PantryPlanner Database Schema
 
 ## Overview
 
-The initial database design for PantryPlanner focuses on storing and managing household grocery inventory.
-The schema is intended to support basic inventory operations, including adding, viewing, updating, and removing
-grocery items, while also tracking quantities, storage locations, and expiration dates.
+PantryPlanner uses a relational database to persist
+user-specific inventory, grocery lists, and food lifecycle
+history.
 
-For the initial minimum viable product, we will use a relational database with a single ```inventory_items``` table.
-As development progresses, the database can be expanded to support additional functionality without
-introducing unnecessary complexity into the initial implementation.
+SQLAlchemy defines the application data models.
+Flask-Migrate and Alembic manage schema revisions.
 
-## Initial Inventory Table
+PostgreSQL is the shared and intended production database.
+SQLite is supported for isolated local development and testing.
 
-### **Table:** inventory_items
+This document describes the application model schema.
+The existing shared Supabase database has historical schema
+differences that must be considered during migration.
 
-| Field | Data Type | Constraints | Description |
-|---|---|---|---|
-| `item_id` | INTEGER | Primary Key | Unique identifier for each inventory record |
-| `name` | VARCHAR(100) | NOT NULL | Name of the grocery item |
-| `quantity` | DECIMAL(10,2) | NOT NULL, > 0 | Quantity of the item |
-| `unit` | VARCHAR(20) | NOT NULL | Measurement unit |
-| `storage_location` | VARCHAR(50) | NOT NULL | Pantry, refrigerator, or freezer |
-| `expiration_date` | DATE | Optional | Expiration date |
-| `created_at` | DATETIME | NOT NULL | Record creation timestamp |
-| `updated_at` | DATETIME | NOT NULL | Last modification timestamp |
+## 1. Inventory Items
 
+Table: `inventory_items`
 
-## Proposed SQL Schema
+Stores current pantry inventory.
 
-```sql
-CREATE TABLE inventory_items (
-    item_id INTEGER PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    quantity DECIMAL(10,2) NOT NULL CHECK (quantity > 0),
-    unit VARCHAR(20) NOT NULL,
-    storage_location VARCHAR(50) NOT NULL,
-    expiration_date DATE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-)
+| Column | Application model type | Constraints |
+| --- | --- | --- |
+| id | Integer | Primary key |
+| item_name | String(100) | Required |
+| user_id | UUID | Required |
+| quantity | Numeric(10,2) | Required, positive |
+| unit | String(20) | Required |
+| category | String | Required |
+| storage_location | String(50) | Required |
+| expiration_date | Date | Nullable |
+| created_at | DateTime | Required |
+| updated_at | DateTime | Required |
+
+The SQLAlchemy attributes `item_id` and `name` map to
+the database columns `id` and `item_name`.
+
+The API exposes `item_id` and `name` to frontend clients.
+
+Separate inventory records can represent different batches
+of the same food, including different expiration dates.
+
+The application model defines a positive quantity constraint.
+Existing shared database constraints may differ from the
+model definition.
+
+## 2. Grocery Items
+
+Table: `grocery_items`
+
+Stores persistent grocery lists associated with individual users.
+
+| Column | Application model type | Constraints |
+| --- | --- | --- |
+| id | String(36) | UUID string, primary key |
+| user_id | UUID | Required, indexed |
+| name | String(100) | Required |
+| normalized_name | Text | Required |
+| data | JSON | Required |
+| quantity | Integer | Required, positive |
+| storage_location | JSON | Required |
+| checked_off | Boolean | Required |
+| created_at | DateTime | Required |
+
+The model defines a unique constraint on:
+
+```text
+(user_id, normalized_name)
 ```
-The SQL above is a proposed initial schema. Application-level validation will be necessary to enforce valid quantities,
-measurement units, and date formats.
 
-The updated_at field will need to be updated whenever an existing inventory record is modified.
+This prevents duplicate normalized grocery names within
+one user's list while allowing different users to store
+the same grocery product.
 
-## Design Considerations
+The JSON data field retains selected food information.
 
-### Quantity and Measurement Units
+Storage locations support the existing grocery data format.
+They are normalized when items are transferred to inventory.
 
-Quantities are represented using decimal values with a separate measurement unit.
-This allows the application to support entries such as 1.5 liters of milk or 2.25 pounds of flour.
+## 3. Food Lifecycle Events
 
-Units should eventually be standardized to prevent inconsistent representations of the same measurement.
+Table: `food_lifecycle_events`
 
-### Multiple Inventory Records
+Stores historical food consumption, waste, and corrections.
 
-The database allows multiple records for the same grocery product.
+| Column | Application model type | Constraints |
+| --- | --- | --- |
+| id | Integer | Primary key |
+| user_id | UUID | Required |
+| inventory_item_id | Integer | Required, historical reference |
+| name | String(100) | Required |
+| event_type | String(20) | Required |
+| quantity | Numeric(10,2) | Required, positive |
+| unit | String(20) | Required |
+| category | String | Required |
+| storage_location | String(50) | Required |
+| expiration_date | Date | Nullable |
+| occurred_at | DateTime | Required |
 
-For example, two cartons of milk with different expiration dates can be stored independently. Each record has its own identifier,
-quantity, and expiration date.
+Allowed event types:
 
-This approach allows expiration tracking and inventory updates to operate on individual batches rather than combining all quantities of a product.
+- consumed
+- wasted
+- correction
 
-### Storage Locations
+The model defines database constraints for positive quantities
+and supported event types.
 
-Storage locations are initially represented as text values, such as pantry, refrigerator, or freezer.
+A composite index on `user_id` and `occurred_at` supports
+user-specific historical queries.
 
-Future versions may introduce storage locations table if more detailed location management becomes necessary.
+The historical inventory identifier intentionally does not
+have a foreign key to the current inventory table.
 
-## Future Database Expansion
+This allows event records to survive removal of the original
+inventory item.
 
-As PantryPlanner develops, the relational model may be expanded to include additional tables.
+Each event contains a snapshot of the relevant food information.
 
-| Table | Purpose |
-|---|---|
-| `products` | Store shared product information, categories, and barcodes |
-| `households` | Associate inventory records with households |
-| `users` | Support authentication and user accounts |
-| `storage_locations` | Manage household-specific storage areas |
-| `inventory_history` | Track inventory changes, consumption, and waste |
+## 4. Logical Data Relationships
 
-**Future relationship could include:**
+```mermaid
+flowchart TD
+    User[Supabase authenticated user]
+    Grocery[grocery_items]
+    Inventory[inventory_items]
+    History[food_lifecycle_events]
+    Analytics[Sustainability analytics]
 
-- One household having multiple inventory records.
-- One product appearing in multiple inventory records
-- Multiple users belonging to the same household.
+    User -->|Owns| Grocery
+    User -->|Owns| Inventory
+    User -->|Owns| History
+    Grocery -->|Checked item transfer| Inventory
+    Inventory -->|Consumption, waste, correction| History
+    Inventory --> Analytics
+    History --> Analytics
+```
 
-These additions will be evaluated as their corresponding application features are developed.
+The diagram represents application ownership and data flow,
+not a complete set of physical foreign-key constraints.
 
-## Implementation Notes
+The application uses the verified Supabase user UUID when
+creating or retrieving user-specific records.
 
-The initial database implementation is expected to use SQLite with Flask and SQLAlechemy, pending confirmation from the dev team.
+## 5. Transaction Management
 
-The implementation should include input validation, database constraints, and tests for creating and managing inventory records.
+### Grocery transfers
 
-Database schema changes should be managed through migrations as the application evolves.
+Checked grocery records are selected for the authenticated
+user and transferred to inventory.
 
-## Scope
+Inventory creation and grocery removal are committed together.
+Failures roll back the transfer.
 
-This document defines the proposed database structure for the initial PantryPlanner mvp. Actual database creation,
-integration with Flask, and inventory API implementation will be handles as separate development tasks
+### Lifecycle operations
+
+Consumption, waste, and correction events are recorded in
+the same transaction as the corresponding inventory changes.
+
+When inventory reaches zero, its record is removed while
+the historical lifecycle event remains.
+
+PostgreSQL row locking is used during these operations.
+SQLite does not provide equivalent row-level locking behavior.
+
+## 6. Sustainability Analytics
+
+Sustainability statistics are calculated using inventory
+and lifecycle history.
+
+Corrections are excluded from consumption and waste metrics.
+
+Consumption percentages are based on event counts rather
+than total food mass.
+
+Quantity totals must preserve their measurement units.
+Different units cannot be interpreted as directly equivalent.
+
+## 7. Migration History
+
+| Revision | Responsibility |
+| --- | --- |
+| b8f2b0f64084 | Initial inventory table |
+| 63f247e97416 | Inventory naming and ownership changes |
+| 67a1b2c3d4e5 | Persistent grocery items |
+| 68a1b2c3d4e5 | Food lifecycle events |
+
+Alembic records the applied revision in `alembic_version`.
+
+Additional security protections are developed separately
+from the initial application table migrations.
+
+## 8. Shared Database Considerations
+
+The shared Supabase database predates parts of the current
+Alembic migration history.
+
+Existing inventory records, authentication relationships,
+and legacy grocery tables must be preserved.
+
+The existing schema is not identical to a database created
+from the complete migration chain.
+
+Before modifying the shared database:
+
+1. Coordinate the operation with the development team.
+2. Inspect the existing schema and migration history.
+3. Create and verify a private database backup.
+4. Rehearse the migration in an isolated database.
+5. Confirm that existing records and constraints are preserved.
+6. Verify database permissions after migration.
+
+Do not recreate existing tables or assume that an existing
+database can safely run every migration from the beginning.
+
+## 9. Current Limitations
+
+- Application ownership checks are not a substitute for
+  database-level access restrictions.
+- Existing shared database column types and constraints
+  differ from some application model definitions.
+- Ordinary inventory PATCH operations do not generate
+  lifecycle events.
+- Legacy grocery tables remain separate from the current
+  persistent grocery model.
+- Household sharing and standardized product relationships
+  are not represented by the current application models.
+
+## Related Documentation
+
+- [Backend API reference](api-reference.md)
+- [Inventory API](inventory-api.md)
+- [Developer setup](../../README.md)
