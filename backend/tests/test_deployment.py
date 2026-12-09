@@ -208,3 +208,80 @@ def test_missing_frontend_build(
 
     health = hosted_client.get("/api/health")
     assert health.status_code == 200
+
+
+@pytest.fixture
+def local_config_files(tmp_path, monkeypatch):
+    """Use isolated environment files instead of real credentials."""
+    root = tmp_path
+    backend = root / "backend"
+    backend.mkdir()
+
+    monkeypatch.setattr(config, "PROJECT_ROOT", root)
+    monkeypatch.setattr(config, "BASE_DIR", backend)
+
+    for key in (*REQUIRED_VARIABLES, "APP_ENV"):
+        monkeypatch.delenv(key, raising=False)
+
+    monkeypatch.setenv("APP_ENV", "development")
+
+    return root, backend
+
+
+def test_backend_env_local_is_supported(local_config_files):
+    _, backend = local_config_files
+
+    (backend / ".env.local").write_text(
+        "SUPABASE_URL=https://local-test.supabase.co\n"
+        "SUPABASE_PUBLISHABLE_KEY=local-test-key\n"
+    )
+
+    result = config.load_configuration()
+
+    assert result["SUPABASE_URL"] == "https://local-test.supabase.co"
+    assert result["SUPABASE_PUBLISHABLE_KEY"] == "local-test-key"
+
+
+def test_env_local_preserves_existing_configuration(local_config_files):
+    root, backend = local_config_files
+
+    (root / ".env").write_text(
+        "SUPABASE_URL=https://root-test.supabase.co\n"
+    )
+
+    (backend / ".env").write_text(
+        "SUPABASE_PUBLISHABLE_KEY=backend-test-key\n"
+    )
+
+    (backend / ".env.local").write_text(
+        "SUPABASE_URL=https://local-test.supabase.co\n"
+        "SUPABASE_PUBLISHABLE_KEY=local-test-key\n"
+        "USDA_API_KEY=local-usda-key\n"
+    )
+
+    result = config.load_configuration()
+
+    assert result["SUPABASE_URL"] == "https://root-test.supabase.co"
+    assert result["SUPABASE_PUBLISHABLE_KEY"] == "backend-test-key"
+    assert result["USDA_API_KEY"] == "local-usda-key"
+
+
+def test_runtime_environment_overrides_local_files(
+    local_config_files, monkeypatch
+):
+    root, backend = local_config_files
+
+    for path in (
+        root / ".env",
+        backend / ".env",
+        backend / ".env.local",
+    ):
+        path.write_text("SUPABASE_PUBLISHABLE_KEY=file-test-key\n")
+
+    monkeypatch.setenv(
+        "SUPABASE_PUBLISHABLE_KEY", "runtime-test-key"
+    )
+
+    result = config.load_configuration()
+
+    assert result["SUPABASE_PUBLISHABLE_KEY"] == "runtime-test-key"
