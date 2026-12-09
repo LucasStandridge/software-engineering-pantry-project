@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase.js";
+import { getActiveDashboardResult } from "../lib/dashboardSession.js";
 import "./home.css";
 
 // Statuses the backend (services/expiration.py) classifies as needing attention:
@@ -19,8 +20,7 @@ function formatDate(value) {
 export default function Home() {
   // undefined = still checking login, null = logged out, object = logged in
   const [session, setSession] = useState(undefined);
-  const [summary, setSummary] = useState(null);
-  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -36,14 +36,19 @@ export default function Home() {
 
   const token = session?.access_token;
 
+  // Only display results belonging to the active session.
+  const activeResult = getActiveDashboardResult(token, result);
+  const summary = activeResult?.summary ?? null;
+  const error = activeResult?.error ?? "";
+
   useEffect(() => {
     if (!token) {
-      setSummary(null);
+      setResult(null);
       return;
     }
 
     const controller = new AbortController();
-    setError("");
+    setResult(null);
 
     fetch("/api/inventory/expiration-summary", {
       headers: { Authorization: `Bearer ${token}` },
@@ -53,10 +58,18 @@ export default function Home() {
         if (!response.ok) throw new Error("Could not load your pantry.");
         return response.json();
       })
-      .then(setSummary)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setResult({ token, summary: data, error: "" });
+        }
+      })
       .catch((err) => {
-        if (err.name !== "AbortError") {
-          setError("Could not load your pantry. Refresh the page to try again.");
+        if (!controller.signal.aborted && err.name !== "AbortError") {
+          setResult({
+            token,
+            summary: null,
+            error: "Could not load your pantry. Refresh the page to try again.",
+          });
         }
       });
 
