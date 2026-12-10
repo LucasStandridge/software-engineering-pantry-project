@@ -318,9 +318,8 @@ function AuthenticatedGroceryList({ token }) {
                         <button onClick = {() => removeListItem(item.id)}>Del</button>
                         <input type = "checkbox" 
                             onChange = { () => toggleItemChecked(item.id)}
-                            checked = {item.checked_off}>
-                        </input>
-                        <label htmlFor="storage-select">Storage Location:</label>
+                            checked = {item.checked_off} />
+                        <label htmlFor={`storage-select-${item.id}`}>Storage Location:</label>
                         <select id={`storage-select-${item.id}`}
                             name="location"
                             value={String(
