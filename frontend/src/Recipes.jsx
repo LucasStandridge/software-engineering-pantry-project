@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+
 const inventory = ["chicken_breast"]; // Replace with actual inventory from server when working
 const apiBase = "https://www.themealdb.com/api/json/v1/1";
 
