@@ -1,0 +1,61 @@
+.recipes-page {
+  box-sizing: border-box;
+  width: 100%;
+  padding: clamp(16px, 4vw, 32px);
+  color: #0f172a;
+}
+
+.recipes-page h1 {
+  margin: 0 0 28px;
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.recipes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recipes-grid li {
+  display: flex;
+  min-width: 0;
+}
+
+.recipes-grid a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 72px;
+  padding: 22px;
+  box-sizing: border-box;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  color: #166534;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.recipes-grid a:hover,
+.recipes-grid a:focus-visible {
+  border-color: #166534;
+  background: #f0fdf4;
+  text-decoration: underline;
+}
+
+.recipes-grid a:focus-visible {
+  outline: 2px solid #166534;
+  outline-offset: 2px;
+}
+
+.recipes-error {
+  margin: 0 0 16px;
+  color: #b91c1c;
+}
+

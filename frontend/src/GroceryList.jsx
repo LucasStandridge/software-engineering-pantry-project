@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import { authenticatedFetch } from "./lib/authenticatedFetch.js";
+import './GroceryList.css';
 
 async function fetchItems(token) {
     const response = await authenticatedFetch(token, "/api/items");
@@ -75,6 +76,7 @@ function AuthenticatedGroceryList({ token }) {
     // TODO: disable the button while a request is in flight. Two quick clicks
     // send two POSTs, and the second one bumps the quantity.
     const postFood = async () => {
+        console.log("Posting food")
         setError("");
         try {
             const response = await authenticatedFetch(token, "/api/items", {
@@ -267,82 +269,97 @@ function AuthenticatedGroceryList({ token }) {
     }, [token]);
 
     return (
-        <>
-            <label htmlFor="food_name">Enter a food to add:</label>
+        <section className="grocery-page">
+            <h1>Grocery List</h1>
 
-            <input
-                type="text"
-                id="food_name"
-                name="food_name"
-                placeholder="Enter your food"
-                value={name}
-                onChange={(e) => {
-                    setName(e.target.value);
-                    setSelectedFood(null);
-                    setFoodMatches([]);
-                }}
-            />
-            <button type="button" onClick={searchFoods}>
-                Search USDA
-            </button>
+            <div className="grocery-panel">
+                <label htmlFor="food_name">Enter a food to add:</label>
+                <div className="grocery-entry">
+                    <input
+                        type="text"
+                        id="food_name"
+                        name="food_name"
+                        placeholder="Enter your food"
+                        value={name}
+                        onChange={(e) => {
+                            setName(e.target.value);
+                            setSelectedFood(null);
+                            setFoodMatches([]);
+                        }}
+                    />
+                    <button type="button" onClick={searchFoods}>Search USDA</button>
+                    <button type="button" className="grocery-primary" name="submit_food" onClick={postFood}>
+                        Submit
+                    </button>
+                </div>
 
-            <button name="submit_food" onClick={postFood}>Submit</button>
+                {foodMatches.length > 0 && (
+                    <ul className="grocery-matches">
+                        {foodMatches.map((food) => (
+                            <li key={food.fdc_id}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedFood(food);
+                                        setName(food.description);
+                                        setFoodMatches([]);
+                                    }}
+                                >
+                                    {food.description}
+                                    {food.brand ? ` — ${food.brand}` : ""}
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
 
-            {foodMatches.length > 0 && (
-                <ul>
-                    {foodMatches.map((food) => (
-                        <li key={food.fdc_id}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSelectedFood(food);
-                                    setName(food.description);
-                                    setFoodMatches([]);
-                                }}
+                {error && <p className="grocery-error" role="alert">{error}</p>}
+            </div>
+
+            <ul className="grocery-items">
+                {items.map((item) => (
+                    <li className="grocery-item" key={item.id}>
+                        <label className="grocery-item-name">
+                            <input
+                                type="checkbox"
+                                onChange={() => toggleItemChecked(item.id)}
+                                checked={item.checked_off}
+                            />
+                            <span>{item.name} × {item.quantity}</span>
+                        </label>
+                        <div className="grocery-item-actions">
+                            <button type="button" aria-label={`Increase quantity of ${item.name}`} onClick={() => updateListItemQuantity(item.id, "increment")}>+</button>
+                            <button type="button" aria-label={`Decrease quantity of ${item.name}`} onClick={() => updateListItemQuantity(item.id, "decrement")}>−</button>
+                            <button type="button" className="grocery-remove" aria-label={`Remove ${item.name}`} onClick={() => removeListItem(item.id)}>Del</button>
+                        </div>
+                        <label className="grocery-location">
+                            Storage Location
+                            <select
+                                id={`storage-select-${item.id}`}
+                                name="location"
+                                value={String(
+                                    item.storage_location?.location
+                                    ?? item.storage_location
+                                    ?? "refrigerator"
+                                ).toLowerCase()}
+                                onChange={(e) => handleLocationChange(e, item.id)}
                             >
-                                {food.description}
-                                {food.brand ? ` — ${food.brand}` : ""}
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
-
-            {error && <p>{error}</p>}
-
-            <ul>
-                {items.map((item) => ( 
-                    <li key={item.id}>{item.name} x {item.quantity}
-                        <button onClick = {() => updateListItemQuantity(item.id, "increment")}>+</button>
-                        <button onClick = {() => updateListItemQuantity(item.id, "decrement")}>-</button>
-                        <button onClick = {() => removeListItem(item.id)}>Del</button>
-                        <input type = "checkbox" 
-                            onChange = { () => toggleItemChecked(item.id)}
-                            checked = {item.checked_off}>
-                        </input>
-                        <label htmlFor="storage-select">Storage Location:</label>
-                        <select id={`storage-select-${item.id}`}
-                            name="location"
-                            value={String(
-                                item.storage_location?.location
-                                ?? item.storage_location
-                                ?? "refrigerator"
-                            ).toLowerCase()}
-                            onChange={(e) => handleLocationChange(e, item.id)}
-                        >
-                            <option value="refrigerator">Refrigerator</option>
-                            <option value="pantry">Pantry</option>
-                            <option value="freezer">Freezer</option>
-                        </select>
+                                <option value="refrigerator">Refrigerator</option>
+                                <option value="pantry">Pantry</option>
+                                <option value="freezer">Freezer</option>
+                            </select>
+                        </label>
                     </li>
                 ))}
             </ul>
             <button
+                type="button"
+                className="grocery-primary"
                 onClick={pushItemsToInventory}
                 disabled={isTransferring}
             >
                 {isTransferring ? "Transferring..." : "Complete List"}
             </button>
-        </>
+        </section>
     );
 }
