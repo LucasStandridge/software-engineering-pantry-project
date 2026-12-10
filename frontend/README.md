@@ -76,10 +76,25 @@ The frontend provides interfaces for:
 - Pantry inventory management.
 - Grocery list management.
 - Food search.
-- Recipe browsing.
+- Inventory-based recipe discovery.
 - Consumption and waste tracking.
 - Sustainability statistics.
 - User authentication.
+
+## Recipe Integration
+
+The recipe page retrieves authenticated pantry inventory
+and uses food names to search TheMealDB.
+
+Inventory item names are sent to this external service
+as ingredient search terms. Authentication tokens are
+not included in these recipe requests.
+
+Recipes are deduplicated by their external meal identifiers.
+Recipe details are displayed using safe DOM text rendering.
+
+Results may require ingredients that the user does not own.
+Ingredient matching depends on TheMealDB's supported names.
 
 ## Development Commands
 

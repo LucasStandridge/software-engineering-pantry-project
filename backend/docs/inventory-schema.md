@@ -187,11 +187,19 @@ Different units cannot be interpreted as directly equivalent.
 | 63f247e97416 | Inventory naming and ownership changes |
 | 67a1b2c3d4e5 | Persistent grocery items |
 | 68a1b2c3d4e5 | Food lifecycle events |
+| 71a1b2c3d4e5 | Backend-managed table security |
 
 Alembic records the applied revision in `alembic_version`.
 
-Additional security protections are developed separately
-from the initial application table migrations.
+Revision `71a1b2c3d4e5` enables PostgreSQL row-level security
+and revokes direct access from PUBLIC, anon, and authenticated
+roles on grocery_items, food_lifecycle_events, and alembic_version.
+
+It also revokes access to the lifecycle event ID sequence.
+These protections do not apply to SQLite.
+
+The migration is merged into master. Its application to the
+shared database requires separate verification.
 
 ## 8. Shared Database Considerations
 

@@ -21,7 +21,7 @@ and personalized sustainability analytics.
 - Dashboard with inventory and expiration summaries.
 - Food consumption, waste, and inventory correction tracking.
 - Personalized sustainability analytics and achievements.
-- Recipe browsing interface.
+- Inventory-based recipe discovery through TheMealDB.
 
 ## Technology Stack
 
@@ -34,7 +34,7 @@ and personalized sustainability analytics.
 | ORM | SQLAlchemy |
 | Database migrations | Flask-Migrate, Alembic |
 | Authentication | Supabase Auth, Google OAuth |
-| External food data | USDA FoodData Central API |
+| External food data | USDA FoodData Central API, TheMealDB |
 | Production server | Gunicorn |
 | Deployment | Render |
 | Backend testing | pytest |
@@ -355,6 +355,8 @@ The application includes:
 - Production configuration validation.
 - Environment-based secret management.
 - Restricted production frontend file serving.
+- Safe text rendering of external recipe content.
+- PostgreSQL security migration for backend-managed tables.
 
 Real credentials must never be committed to GitHub.
 Use the provided `.env.example` files only for documenting
