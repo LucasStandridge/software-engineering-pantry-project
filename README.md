@@ -22,6 +22,7 @@ and personalized sustainability analytics.
 - Food consumption, waste, and inventory correction tracking.
 - Personalized sustainability analytics and achievements.
 - Inventory-based recipe discovery through TheMealDB.
+- Nutrition tracking through the USDA Food Database API
 
 ## Technology Stack
 
