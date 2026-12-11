@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-
+import "./recipes.css";
 
 const inventory = ["chicken_breast"]; // Replace with actual inventory from server when working
 const apiBase = "https://www.themealdb.com/api/json/v1/1";
@@ -123,21 +123,57 @@ export default function Recipes() {
     }
 
     return (
-        <>
-            {error && <p>{error}</p>}
+    <div className="recipes-page">
+        <div className="recipes-hero">
+            <div>
+                <span className="recipes-eyebrow">PANTRY RECIPES</span>
+                <h1>Find Your Next Meal</h1>
+                <p>Discover recipes using ingredients you already have.</p>
+            </div>
+            <div className="recipes-hero-emoji">🍲</div>
+        </div>
 
-            <ol>
-                {Object.entries(currMeals).map(([id, meal]) => (
-                    <li key={id}>
-                        <a
-                            href="#"
+        {error && <p className="recipes-error">{error}</p>}
+
+        <div className="recipes-heading">
+            <div>
+                <h2>Available Recipes</h2>
+                <p>Recipes based on your current inventory.</p>
+            </div>
+
+            <span className="recipes-count">
+                {Object.keys(currMeals).length} Recipes
+            </span>
+        </div>
+
+        <div className="recipes-grid">
+            {Object.entries(currMeals).map(([id, meal]) => (
+                <div className="recipe-card" key={id}>
+                    <div className="recipe-card-image">
+                        <span className="recipe-card-emoji">🍽️</span>
+                    </div>
+
+                    <div className="recipe-card-content">
+                        <span className="recipe-card-label">
+                            PANTRY RECIPE
+                        </span>
+
+                        <h3>{meal.name}</h3>
+
+                        <p>
+                            {meal.ingredients.length} ingredients
+                        </p>
+
+                        <button
+                            className="recipe-view-button"
                             onClick={(event) => openRecipePage(event, meal)}
                         >
-                            {meal.name}
-                        </a>
-                    </li>
-                ))}
-            </ol>
-        </>
-    );
+                            View Recipe →
+                        </button>
+                    </div>
+                </div>
+            ))}
+        </div>
+    </div>
+);
 }
