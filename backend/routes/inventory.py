@@ -15,6 +15,12 @@ from backend.services.food_lifecycle import (
     record_lifecycle_event,
     get_lifecycle_history,
 )
+from backend.services.nutrition import (
+    NutritionNotFound,
+    NutritionUnavailable,
+    lookup_nutrition,
+    normalize_name,
+)
 from backend.services.expiration import (
     classify_expiration,
     summarize_expiration,
@@ -148,6 +154,57 @@ def get_expiration_summary():
         summary["items"].append(serialized)
 
     return jsonify(summary), 200
+
+# Stop calling USDA for the rest of a request after this many failures in a row.
+MAX_CONSECUTIVE_LOOKUP_FAILURES = 3
+
+
+@inventory_bp.get("/nutrition")
+@require_auth
+def get_inventory_nutrition():
+    """Return per-100g nutrition for the user's pantry items, matched by name."""
+    items = db.session.execute(
+        db.select(InventoryItem)
+        .where(InventoryItem.user_id == g.user_id)
+        .order_by(InventoryItem.item_id)
+    ).scalars().all()
+
+    no_nutrition = {"canonical_name": None, "nutrition": None}
+    lookups = {}  # one lookup per distinct name
+    failures_in_a_row = 0
+
+    for item in items:
+        key = normalize_name(item.name)
+
+        if key in lookups:
+            continue
+
+        try:
+            lookups[key] = {
+                "status": "ok",
+                **lookup_nutrition(
+                    item.name,
+                    use_network=(
+                        failures_in_a_row < MAX_CONSECUTIVE_LOOKUP_FAILURES
+                    ),
+                ),
+            }
+            failures_in_a_row = 0
+        except NutritionNotFound:
+            lookups[key] = {"status": "not_found", **no_nutrition}
+            failures_in_a_row = 0
+        except NutritionUnavailable:
+            lookups[key] = {"status": "unavailable", **no_nutrition}
+            failures_in_a_row += 1
+
+    response = jsonify(items=[
+        {**serialize_inventory_item(item), **lookups[normalize_name(item.name)]}
+        for item in items
+    ])
+    response.headers["Cache-Control"] = "private, no-store"
+
+    return response, 200
+
 
 @inventory_bp.get("")
 @require_auth
