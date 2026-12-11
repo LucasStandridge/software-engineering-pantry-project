@@ -5,6 +5,8 @@ import './pantry.css';
 import { supabase } from '../lib/supabase.js';
 import FoodAutocomplete from "../FoodAutocomplete.jsx";
 import { authenticatedFetch } from "../lib/authenticatedFetch.js";
+import EditItemForm from "../EditItemForm.jsx";
+import { toPantryItem } from "../lib/pantryItem.js";
 
 const storageAreas = [
   { name: 'Fridge', icon: '🧊' },
@@ -94,6 +96,9 @@ function PantryContent({ userId }) {
   const [lifecycleQuantity, setLifecycleQuantity] = useState("");
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [lifecycleMessage, setLifecycleMessage] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState("");
 
   useEffect(() => {
     if (!userId) {
@@ -131,17 +136,7 @@ function PantryContent({ userId }) {
 
         if (controller.signal.aborted) return;
 
-        setGroceries(
-          data.items.map((item) => ({
-            item_id: item.item_id,
-            name: item.name,
-            quantity: item.quantity,
-            unit: item.unit,
-            expires: item.expiration_date || "Not set",
-            storage_location: item.storage_location,
-            icon: "🛒",
-          }))
-        );
+        setGroceries(data.items.map(toPantryItem));
 
         setError("");
       } catch (err) {
@@ -167,11 +162,73 @@ function PantryContent({ userId }) {
 
     setError("");
     setLifecycleMessage("");
+    setEditingId(null);
     setLifecycleItem({ ...item, ownerId: userId });
     setLifecycleType(eventType);
     setLifecycleQuantity(String(item.quantity));
   };
 
+    const openEditForm = (item) => {
+    if (!userId) {
+      setShowLoginPrompt(true);
+      return;
+    }
+
+    setError("");
+    setEditError("");
+    setLifecycleMessage("");
+    setLifecycleItem(null);
+    setEditingId(item.item_id);
+  };
+
+  const saveItemChanges = async (itemId, changes) => {
+    if (editBusy) return;
+
+    if (Object.keys(changes).length === 0) {
+      setEditingId(null);
+      return;
+    }
+
+    setEditBusy(true);
+    setEditError("");
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+
+      if (!session?.access_token || session.user?.id !== userId) {
+        throw new Error("Your session has changed. Please try again.");
+      }
+
+      const response = await authenticatedFetch(
+        session.access_token,
+        `/api/inventory/${itemId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(changes),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.error?.message || "Could not save changes.");
+      }
+
+      const updated = toPantryItem(data.item);
+
+      setGroceries(previous =>
+        previous.map(item => item.item_id === itemId ? updated : item)
+      );
+      setEditingId(null);
+      setLifecycleMessage(`Saved changes to ${updated.name}.`);
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setEditBusy(false);
+    }
+  };
+  
   const submitLifecycleEvent = async (event) => {
     event.preventDefault();
 
@@ -254,6 +311,8 @@ function PantryContent({ userId }) {
     }
   };
 
+
+
   return (
     <div className="pantry-dashboard">
       <main className="pantry-main">
@@ -328,15 +387,7 @@ try {
 
     const data = await updated.json();
 
-    setGroceries(data.items.map((item) => ({
-      item_id: item.item_id,
-      name: item.name,
-      quantity: item.quantity,
-      unit: item.unit,
-      expires: item.expiration_date || 'Not set',
-      storage_location: item.storage_location,
-      icon: '🛒'
-    })));
+    setGroceries(data.items.map(toPantryItem));
 
     setNewItem('');
     setExpirationDate('');
@@ -569,8 +620,9 @@ try {
                   <button
                     type="button"
                     className="edit-pantry-item"
-                    disabled
-                    title="Editing coming soon"
+                    disabled={editBusy || lifecycleBusy}
+                    aria-expanded={editingId === item.item_id}
+                    onClick={() => openEditForm(item)}
                   >
                     ✏️ Edit
                   </button>
@@ -585,7 +637,7 @@ try {
       <button
         key={type}
         type="button"
-        disabled={lifecycleBusy}
+        disabled={lifecycleBusy || editBusy}
         onClick={() => openLifecycleForm(item, type)}
       >
         {label}
@@ -604,7 +656,15 @@ try {
     )}
 
                 </div>
-
+                    {userId && editingId === item.item_id && (
+                  <EditItemForm
+                    item={item}
+                    busy={editBusy}
+                    error={editError}
+                    onSave={(changes) => saveItemChanges(item.item_id, changes)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                )}
               </div>
             ))}
           </div>

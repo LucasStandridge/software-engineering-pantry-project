@@ -50,9 +50,7 @@ def parse_food_data(food_item: dict) -> dict:
         - food_item: The API response as a dictionary."""
 
     summary: dict = {"canonical_name": None,                # Name in the database
-                     "food_category": None,                 # Alternative food description, more standardized but also sometimes vague. Closest thing to a food group (ex. 'Dairy', 'Chips and Snacks' )
-                     "brand": None,                          # Specific brand the nutrition info was pulled from.
-                     "nutrition": {                          # Nutrition info per 100g
+                     "nutrition": {                         # Nutrition info per 100g
                             "calories": None,                   # Kcal
                             "protein": None,                    # g
                             "total_sugars": None,               # g
@@ -60,12 +58,6 @@ def parse_food_data(food_item: dict) -> dict:
                             "fat": None                         # g
                     }}
     summary["canonical_name"] = food_item["description"]
-    summary["brand"] = food_item.get("brandOwner")
-
-    # Check for branded food category, then general food category.
-    summary["food_category"] = food_item.get("brandedFoodCategory")
-    if summary["food_category"] is None:
-        summary["food_category"] = food_item.get("foodCategory", {}).get("description")
 
     # Nutrient codes ordered by priority.
     nutrient_codes = {
@@ -79,9 +71,17 @@ def parse_food_data(food_item: dict) -> dict:
     amount_by_code = {}
 
     for nutrient in food_item["foodNutrients"]:
-        code = nutrient["nutrient"]["number"]
-        amount = nutrient.get("amount")
-        amount_by_code[code] = amount
+        if "nutrient" in nutrient:
+            # /food/{id} shape: {"nutrient": {"number": "203"}, "amount": 21.05}
+            code = nutrient["nutrient"].get("number")
+            amount = nutrient.get("amount")
+        else:
+            # /foods/search shape: {"nutrientNumber": "203", "value": 21.05}
+            code = nutrient.get("nutrientNumber")
+            amount = nutrient.get("value")
+
+        if code is not None:
+            amount_by_code[code] = amount
 
     for nutrient_name, possible_codes in nutrient_codes.items():
         summary["nutrition"][nutrient_name] = None
@@ -93,44 +93,39 @@ def parse_food_data(food_item: dict) -> dict:
 
     return summary
 
-def summarize_food(fdcId: int) -> dict:
-    """Return a summary of the food item using the given FDC ID.
-        - fdcId: The FDC ID of the food item to summarize."""
-    try:
-        food_item: dict = requests.get(f"{BASE}/food/{fdcId}", params = {"api_key": API_KEY}).json()
-        return parse_food_data(food_item)
 
-    except Exception as e:
-        print(e)
-        return None
-
-
-def get_food_id(food_query: str, brand_name: str = None) -> int:
+def search_nutrition(food_query: str, brand_name: str = None) -> int:
     """Return the FDC ID of the food item using the given name. Defaults to first result, but can also filter by brand if provided.
         - food_query: The name of the food item to search for.
         - brand_name: Optional. The brand name to filter by. If provided, will return the first result with that brand name.
     """
-    try:
-        # If a brand name is given, use it for searching
-        if brand_name:
-            r: dict = requests.get(f"{BASE}/foods/search", params = {"api_key": API_KEY, "query": food_query, "brandOwner": brand_name, "pageSize": 1}).json()
-            # If there is a result from brand search, use it.
-            if r["totalHits"] != 0:
-                food_id = r["foods"][0]["fdcId"]
-                return food_id
 
-        # Otherwise, just grab the first item returned
-        r: dict = requests.get(f"{BASE}/foods/search", params = {"api_key": API_KEY, "query": food_query, "pageSize": 1}).json()
-        food_id = r["foods"][0]["fdcId"]
-        return food_id
+    # If a brand name is given, use it for searching
+    if brand_name:
+        r: dict = requests.get(f"{BASE}/foods/search", params = {"api_key": API_KEY, "query": food_query, "brandOwner": brand_name, "pageSize": 1}).json()
+        # If there is a result from brand search, use it.
+        if r["totalHits"] != 0:
+            food = r["foods"][0]
+            return food
 
-    except Exception as e:
-        return None
+    # Otherwise, just grab the first item returned
+    r: dict = requests.get(f"{BASE}/foods/search", params = {"api_key": API_KEY, "query": food_query, "pageSize": 1}).json()
+    food = r["foods"][0]
+    return food
 
+    
+def summarize_food(food_query: str) -> dict:
+    """Return a summary of the food item using the given FDC ID.
+        - fdcId: The FDC ID of the food item to summarize."""
+    
+    food_item: dict = search_nutrition(food_query=food_query)
+    return parse_food_data(food_item)
 
+   
+
+    
 if __name__ == "__main__":
-    query = "potato chips"
+    query = "american cheese"
     brand = None
-    food_id = get_food_id(query, brand)
-    summary = summarize_food(food_id)
+    summary = summarize_food(query)
     print(summary)

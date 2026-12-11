@@ -1,38 +1,68 @@
-# Backend API Reference
+# PantryPlanner Backend API Reference
 
-PantryPlanner's Flask API provides grocery-list management, USDA food search, and (in pending PRs) persistent inventory and expiration tracking. This reference describes the implemented contracts for frontend integration.
+The Flask REST API provides authenticated grocery management,
+inventory management, expiration tracking, food lifecycle
+history, sustainability analytics, and USDA food search.
 
 ## 1. API Overview
 
-**Base path:** `/api`. Responses are JSON except `204 No Content` responses.
+Base path: `/api`
 
-| Feature | Availability | Storage |
+API responses use JSON except successful operations that
+return HTTP 204 No Content.
+
+| Feature | Data source |
+| --- | --- |
+| Grocery lists | User-owned database records |
+| Inventory | User-owned database records |
+| Expiration tracking | Calculated from inventory |
+| Food lifecycle history | Persistent event records |
+| Sustainability | Calculated from inventory and lifecycle events |
+| Food search | USDA FoodData Central |
+| Authentication | Supabase Auth |
+
+## 2. Authentication
+
+Protected endpoints require a Supabase access token:
+
+```http
+Authorization: Bearer YOUR_ACCESS_TOKEN
+Content-Type: application/json
+```
+
+The backend validates the token through Supabase Auth and
+uses the verified user UUID to identify the owner of records.
+
+Clients must not provide an arbitrary user ID to determine
+record ownership.
+
+| Status | Meaning |
+| --- | --- |
+| 401 | Missing, invalid, or expired access token |
+| 503 | Backend authentication configuration unavailable |
+
+Access to another user's inventory or grocery records is
+treated as an unavailable record rather than exposing its owner.
+
+## 3. Grocery List API
+
+Grocery records are persistent and scoped to the authenticated
+user. Each item has a string UUID.
+
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| Grocery list | On `master` | In-memory; resets when the app restarts |
-| USDA search | On `master` | USDA FoodData Central (external service) |
-| Inventory CRUD | Pending PR #35 | SQLAlchemy database |
-| Expiration summary | Pending PR #38 (depends on #35) | Computed from inventory records |
+| GET | /api/items | Retrieve grocery list |
+| POST | /api/items | Add an item |
+| POST | /api/items/{id}/increment | Increase quantity |
+| POST | /api/items/{id}/decrement | Decrease quantity |
+| POST | /api/items/{id}/toggle-checked | Toggle checked status |
+| PATCH | /api/items/{id}/storage-location | Set storage location |
+| DELETE | /api/items/{id}/delete | Remove grocery item |
+| POST | /api/items/complete | Transfer checked items to inventory |
 
-The grocery list and inventory are separate. Checking off a grocery item does **not** currently transfer it to inventory. Authentication and per-user inventory isolation are not included in PR #35.
+### Creating grocery items
 
-## 2. Grocery List API
-
-Grocery items use **string UUIDs**. They are stored in memory and are not the same records as inventory items.
-
-| Method | Endpoint | Behavior | Success |
-| --- | --- | --- | --- |
-| `GET` | `/api/items` | List items as `{"items": [...]}`; empty list if none | 200 |
-| `POST` | `/api/items` | Add item; increment quantity if name matches an existing item | 201 new / 200 duplicate |
-| `POST` | `/api/items/{item_id}/increment` | Increase quantity by 1; returns `{"quantity": n}` | 200 |
-| `POST` | `/api/items/{item_id}/decrement` | Decrease by 1; if quantity is 1, remove and return `{"quantity": 0}` | 200 |
-| `POST` | `/api/items/{item_id}/toggle-checked` | Flip checked state; returns `{"checked_off": true/false}` | 200 |
-| `DELETE` | `/api/items/{item_id}/delete` | Remove item at any quantity; empty response body | 204 |
-
-The four item-specific mutation endpoints return `404 {"error": "Item not found"}` for an unknown UUID.
-
-### Create an item
-
-`POST /api/items` accepts a JSON object with a required `name` and optional `data`:
+Example request:
 
 ```json
 {
@@ -45,164 +75,309 @@ The four item-specific mutation endpoints return `404 {"error": "Item not found"
 }
 ```
 
-- `name`: nonempty text, maximum **100 characters before whitespace normalization**. Whitespace is collapsed; duplicate matching is case-insensitive.
-- If `data` is omitted, it defaults to the supplied name string. If `data` is an object, it must contain a **positive integer** `fdc_id`.
-- Matching names increment the existing item's quantity, even if product data or package sizes differ.
-- Invalid requests return `400 {"error": "..."}`.
+Matching normalized names are combined within the same user's
+grocery list. Duplicate additions increase the quantity instead
+of creating another grocery record.
 
-New-item response (`201`; illustrative UUID and product data):
+New grocery items default to a quantity of one and an unchecked
+status.
+
+Example grocery record:
 
 ```json
 {
-  "created": true,
-  "item": {
-    "id": "550e8400-e29b-41d4-a716-446655440000",
-    "name": "Whole Milk",
-    "quantity": 1,
-    "checked_off": false,
-    "data": {"fdc_id": 123456, "description": "Whole Milk", "brand": "Example Brand"}
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "Whole Milk",
+  "quantity": 1,
+  "checked_off": false,
+  "storage_location": "Refrigerator",
+  "data": {
+    "fdc_id": 123456,
+    "description": "Whole Milk",
+    "brand": "Example Brand"
   }
 }
 ```
 
-On a duplicate, the response has the same shape with `"created": false` and the incremented quantity (`200`). `GET /api/items` returns these item objects in an `items` array. The `data` field is retained from creation; `insertion_order` is not included in responses.
+Decrementing an item with quantity one removes that item.
 
-## 3. USDA Food Search API
+### Completing grocery lists
 
-**`GET /api/foods/search?q=milk`** searches USDA FoodData Central. The required `q` parameter must not be blank (whitespace is trimmed). The HTTP endpoint returns at most **10** results; it does not expose the service function's optional limit argument.
+`POST /api/items/complete` transfers checked grocery items
+into the authenticated user's inventory.
 
-Successful response (`200`; illustrative values):
+The operation:
 
-```json
-{
-  "foods": [
-    {"fdc_id": 123456, "description": "Whole Milk", "brand": "Example Brand"}
-  ]
-}
-```
+1. Selects checked grocery records owned by the user.
+2. Validates their inventory fields and storage locations.
+3. Creates corresponding inventory records.
+4. Removes the transferred grocery records.
+5. Commits the complete operation as one database transaction.
 
-`foods` is `[]` if no matches are found. Each result contains an integer `fdc_id`, a description, and a brand name or `null`. The frontend may pass a selected result as the `data` object in `POST /api/items`.
+Unchecked grocery items remain in the grocery list.
 
-| Error | Response |
+If any transfer fails, the transaction is rolled back.
+Successfully transferred records cannot be transferred again
+unless they are added to the grocery list again.
+
+Storage locations are normalized during transfer:
+
+| Grocery location | Inventory location |
 | --- | --- |
-| Missing/blank `q` (400) | `{"error":{"code":"bad_request","message":"Search query cannot be empty"}}` |
-| USDA request failure (503) | `{"error":{"code":"service_unavailable","message":"USDA food search is temporarily unavailable"}}` |
-| Missing server API key (503) | `{"error":{"code":"service_unavailable","message":"Food search is not configured"}}` |
+| Refrigerator or Fridge | Fridge |
+| Freezer | Freezer |
+| Pantry or Dry Pantry | Dry Pantry |
 
-**Configuration:** Set `USDA_API_KEY` on the backend; do not expose it in frontend code. USDA results do not include inventory quantity, unit, storage location, or expiration date.
+Transferred quantities use the unit `each`. Category information
+is taken from available food data or defaults to `Other`.
 
-## 4. Inventory API — Pending PR #35
+Expiration dates are not automatically inferred.
 
-Inventory records are persisted through SQLAlchemy and use **integer `item_id` values**, not grocery-list UUIDs. These endpoints are **not yet on `master`**.
+## 4. Inventory API
 
-| Method | Endpoint | Behavior | Success |
-| --- | --- | --- | --- |
-| `GET` | `/api/inventory` | List items ordered by `item_id` as `{"items": [...]}` | 200 |
-| `GET` | `/api/inventory/{item_id}` | Return `{"item": {...}}` | 200 |
-| `POST` | `/api/inventory` | Create and persist an item; return `{"item": {...}}` | 201 |
-| `PATCH` | `/api/inventory/{item_id}` | Update only provided fields; return `{"item": {...}}` | 200 |
-| `DELETE` | `/api/inventory/{item_id}` | Delete item; empty response body | 204 |
+Inventory endpoints require authentication and operate only
+on records belonging to the verified user.
 
-Unknown inventory IDs return `404` with `{"error":{"code":"not_found","message":"Inventory item not found"}}`.
+Inventory identifiers are integers, unlike grocery UUIDs.
 
-### Create and update payloads
+| Method | Endpoint | Success |
+| --- | --- | --- |
+| GET | /api/inventory | 200 |
+| GET | /api/inventory/{item_id} | 200 |
+| POST | /api/inventory | 201 |
+| PATCH | /api/inventory/{item_id} | 200 |
+| DELETE | /api/inventory/{item_id} | 204 |
 
-Example creation request (`POST /api/inventory`):
+### Create inventory
+
+Example request:
 
 ```json
 {
   "name": "Milk",
   "quantity": 2,
   "unit": "liters",
-  "storage_location": "refrigerator",
-  "expiration_date": "2026-12-01"
+  "storage_location": "Fridge",
+  "category": "Dairy",
+  "expiration_date": "2026-12-15"
 }
 ```
 
-| Field | Required on POST | Validation |
+| Field | Required | Validation |
 | --- | --- | --- |
-| `name` | Yes | Nonblank string, max 100 characters |
-| `quantity` | Yes | Positive number below 100,000,000; at most 2 decimal places; not boolean |
-| `unit` | Yes | Nonblank string, max 20 characters |
-| `storage_location` | Yes | Nonblank string, max 50 characters |
-| `expiration_date` | No | Valid `YYYY-MM-DD` string or `null` |
+| name | Yes | Nonblank string, maximum 100 characters |
+| quantity | Yes | Positive, finite, below 100 million, at most two decimal places |
+| unit | Yes | Nonblank string, maximum 20 characters |
+| storage_location | Yes | Nonblank string, maximum 50 characters |
+| category | Yes | Nonblank string, maximum 100 characters |
+| expiration_date | No | Valid YYYY-MM-DD date or null |
 
-Text fields are trimmed. Unknown fields, invalid values, missing required POST fields, and empty PATCH objects produce `400` errors. A PATCH may supply any nonempty subset of allowed fields. For example, `{"quantity": 1.5}` changes only quantity; `{"expiration_date": null}` clears the date.
+Boolean quantities are rejected.
 
-### Inventory response shape
+Unknown fields and empty update objects are rejected.
+PATCH requests update only the supplied fields.
 
-`GET /api/inventory/{item_id}`, POST, and PATCH wrap the record in `{"item": ...}`. The list endpoint wraps records in `{"items": [...]}`. Example record (illustrative ID and timestamps):
+### Response format
 
-```json
-{
-  "item_id": 1,
-  "name": "Milk",
-  "quantity": 2.0,
-  "unit": "liters",
-  "storage_location": "refrigerator",
-  "expiration_date": "2026-12-01",
-  "created_at": "2026-11-21T10:00:00",
-  "updated_at": "2026-11-21T10:00:00"
-}
-```
-
-`expiration_date` may be `null`. Timestamps are ISO-formatted strings. There is currently no automatic grocery-list-to-inventory transfer; frontend integration must supply all required inventory fields. Per-user ownership is separate work.
-
-## 5. Expiration Tracking — Pending PR #38
-
-**`GET /api/inventory/expiration-summary`** returns a status count and all inventory records with an added `expiration_status` field. No request body or query parameters are required. Depends on PR #35 and is **not on `master`**.
-
-Example response (`200`; illustrative items, assuming November 21, 2026):
+Single-record retrieval, creation, and update return:
 
 ```json
 {
-  "total": 2,
-  "counts": {"expired": 0, "expiring_soon": 1, "fresh": 1, "unknown": 0},
-  "items": [
-    {
-      "item_id": 1, "name": "Milk", "quantity": 2.0, "unit": "liters",
-      "storage_location": "refrigerator", "expiration_date": "2026-11-23",
-      "created_at": "2026-11-21T10:00:00", "updated_at": "2026-11-21T10:00:00",
-      "expiration_status": "expiring_soon"
-    },
-    {
-      "item_id": 2, "name": "Rice", "quantity": 1.0, "unit": "bags",
-      "storage_location": "pantry", "expiration_date": "2027-05-01",
-      "created_at": "2026-11-21T10:00:00", "updated_at": "2026-11-21T10:00:00",
-      "expiration_status": "fresh"
-    }
-  ]
+  "item": {
+    "item_id": 1,
+    "name": "Milk",
+    "quantity": 2.0,
+    "unit": "liters",
+    "category": "Dairy",
+    "storage_location": "Fridge",
+    "expiration_date": "2026-12-15",
+    "created_at": "2026-12-09T12:00:00",
+    "updated_at": "2026-12-09T12:00:00"
+  }
 }
 ```
 
-| Status | Rule relative to backend server's current date |
+The collection endpoint returns an `items` array.
+
+An unknown or inaccessible inventory item returns 404.
+
+Deleting an inventory item records a lifecycle correction
+for its remaining quantity before removing the record.
+Corrections are not classified as consumption or waste.
+
+## 5. Expiration Tracking
+
+```http
+GET /api/inventory/expiration-summary
+```
+
+Returns the authenticated user's inventory records and
+expiration status counts.
+
+| Status | Classification |
 | --- | --- |
-| `expired` | Date before today |
-| `expiring_soon` | Today through 3 days from today, inclusive |
-| `fresh` | More than 3 days away |
-| `unknown` | No expiration date |
+| expired | Expiration date before today |
+| expiring_soon | Today through three days from today |
+| fresh | More than three days away |
+| unknown | No expiration date |
 
-`total` counts all items; `counts` totals by category. Statuses are calculated on request, not stored as a field. The API's warning window is fixed at 3 days, and this endpoint does **not** send notifications.
+Statuses are calculated using the backend's current date.
 
-## 6. Error Responses
+The response includes `total`, `counts`, and `items`.
+Each inventory record includes an additional
+`expiration_status` field.
 
-Global Flask handlers provide the following format when a route does not return its own error:
+The endpoint classifies inventory but does not send notifications.
 
-```json
-{"error": {"code": "NOT_FOUND", "message": "The requested resource was not found."}}
+## 6. Food Lifecycle API
+
+```http
+POST /api/inventory/{item_id}/lifecycle
 ```
 
-| HTTP status | Global code | Global message |
+Example request:
+
+```json
+{
+  "event_type": "consumed",
+  "quantity": 1
+}
+```
+
+Exactly two fields are required: `event_type` and `quantity`.
+
+Supported event types:
+
+| Event | Meaning |
+| --- | --- |
+| consumed | Food was used or eaten |
+| wasted | Food was discarded |
+| correction | Inventory was adjusted without classifying food use |
+
+Quantities must be positive, finite, below 100 million,
+and have at most two decimal places.
+
+The removed quantity cannot exceed available inventory.
+
+The operation creates a historical event and reduces the
+inventory quantity in one transaction. If no quantity remains,
+the inventory record is deleted.
+
+Successful requests return HTTP 201 with:
+
+- `event`: The recorded lifecycle event.
+- `remaining_quantity`: Quantity remaining in inventory.
+- `item_removed`: Whether the inventory record was deleted.
+
+### Lifecycle history
+
+```http
+GET /api/inventory/lifecycle?limit=25&offset=0
+```
+
+| Parameter | Default | Validation |
 | --- | --- | --- |
-| 400 | `BAD_REQUEST` | The request is invalid. |
-| 404 | `NOT_FOUND` | The requested resource was not found. |
-| 405 | `METHOD_NOT_ALLOWED` | The HTTP method is not allowed. |
-| 500 | `INTERNAL_SERVER_ERROR` | An internal server error occurred. |
+| limit | 100 | Integer from 1 through 100 |
+| offset | 0 | Nonnegative integer |
 
-Endpoint-specific errors differ:
+The response contains `events`, `limit`, `offset`, and
+`has_more`.
 
-- **Grocery list:** `{"error":"Item not found"}` for missing item IDs, and simple string errors for invalid creation requests.
-- **Inventory (PR #35):** `{"error":{"code":"bad_request","message":"Missing required field: quantity"}}` (example); missing item uses lowercase `not_found`.
-- **USDA:** structured lowercase `bad_request` or `service_unavailable` (see section 3).
+Events are sorted newest first and contain the inventory
+identifier, food name, event type, quantity, unit, category,
+storage location, expiration date, and event timestamp.
 
-Frontend code should inspect HTTP status and handle `error` as either a string or an object containing `code` and `message`. Do not parse `204 No Content` responses as JSON. Error-code capitalization is currently inconsistent; this reference records existing behavior rather than proposing changes.
+Historical events retain these values even if the original
+inventory record no longer exists.
+
+Ordinary inventory PATCH operations do not automatically
+generate lifecycle events. Use the lifecycle endpoint when
+recording consumption or waste.
+
+## 7. Sustainability API
+
+```http
+GET /api/sustainability/summary
+```
+
+Returns personalized sustainability statistics and achievements
+derived from the authenticated user's inventory and lifecycle
+history.
+
+The response is marked `Cache-Control: private, no-store`.
+
+Corrections are excluded from consumption and waste metrics.
+Consumption percentages represent recorded event counts,
+not a percentage of total food mass.
+
+Quantities associated with different measurement units must
+not be interpreted as a single combined physical quantity.
+
+## 8. USDA Food Search
+
+```http
+GET /api/foods/search?q=milk
+```
+
+Searches USDA FoodData Central using a nonblank query.
+
+Results can provide food identifiers, descriptions, and
+brand information for grocery-list integration.
+
+The backend requires a configured `USDA_API_KEY`.
+This credential must not be exposed to the frontend.
+
+External service failures or missing configuration may
+produce HTTP 503 responses.
+
+## 9. Health Endpoint
+
+```http
+GET /api/health
+```
+
+Used to check whether the Flask application is responding.
+
+A successful response does not independently establish that
+the database, authentication provider, or USDA API is available.
+
+## 10. Error Handling
+
+The API uses HTTP status codes and JSON error bodies.
+
+Depending on the endpoint, errors can use a string:
+
+```json
+{
+  "error": "Authentication required"
+}
+```
+
+Or a structured object:
+
+```json
+{
+  "error": {
+    "code": "bad_request",
+    "message": "Missing required field: quantity"
+  }
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Invalid request |
+| 401 | Authentication required or invalid |
+| 404 | Requested record unavailable |
+| 405 | Unsupported HTTP method |
+| 500 | Unexpected server error |
+| 503 | Required service or configuration unavailable |
+
+Frontend clients should handle both error formats and must
+not attempt to parse HTTP 204 responses as JSON.
+
+## Related Documentation
+
+- [Inventory API guide](inventory-api.md)
+- [Database schema](inventory-schema.md)
+- [Developer setup](../../README.md)

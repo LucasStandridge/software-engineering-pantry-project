@@ -25,7 +25,7 @@ This allows each of the developers to work on their assigned tasks without direc
 - fix/expiration-validation
 - docs/project-setup
 
-New branches are created from the most recent version on the main.
+New branches are created from the latest version of `master`.
 
 ### 2. **Commits**
 
@@ -74,3 +74,19 @@ track progress, and coordinate responsibilities between our team.
 
 This approach will help us to maintain visibility into the overall development process
 while allowing our individual team members to focus on their assigned areas of the application.
+
+## Development Environment and Security
+
+Follow the [developer setup instructions](README.md) before
+starting application development.
+
+- Keep changes focused on the associated GitHub issue.
+- Run relevant regression tests before requesting review.
+- Never commit real environment files or API credentials.
+- Coordinate shared database schema changes with the team.
+- Use isolated databases for migration and regression testing.
+- Preserve existing team functionality during conflict resolution.
+- Update the associated project board item as work progresses.
+
+See the [deployment and database operations guide](docs/deployment.md)
+for production release procedures and migration safeguards.

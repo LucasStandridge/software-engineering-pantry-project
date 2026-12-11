@@ -1,0 +1,135 @@
+/* Pantry nutrition dashboard */
+
+.nutrition-page {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  min-width: 0;
+  color: #34442c;
+}
+
+.nutrition-heading h1 {
+  margin: 0 0 8px;
+  font-size: 2rem;
+}
+
+.nutrition-heading p {
+  margin: 0;
+  color: #64735c;
+}
+
+.nutrition-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.nutrition-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  background: #f4f7ef;
+  border: 1px solid #dce5d4;
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.nutrition-metric p {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.nutrition-metric strong {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  color: #3f754a;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-metric small {
+  color: #64735c;
+  line-height: 1.5;
+}
+
+.nutrition-panel {
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #dce5d4;
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.nutrition-panel h2 {
+  margin-top: 0;
+}
+
+.nutrition-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.nutrition-table-wrapper {
+  overflow-x: auto;
+}
+
+.nutrition-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.nutrition-table th,
+.nutrition-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #e6ecdf;
+  vertical-align: top;
+}
+
+.nutrition-table td small {
+  display: block;
+  margin-top: 2px;
+  color: #64735c;
+}
+
+.nutrition-status {
+  color: #64735c;
+  font-style: italic;
+}
+
+.nutrition-bar {
+  height: 6px;
+  margin-top: 6px;
+  background: #e6ecdf;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.nutrition-bar span {
+  display: block;
+  height: 100%;
+  background: #3f754a;
+}
+
+.nutrition-note {
+  margin: 0;
+  color: #64735c;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .nutrition-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .nutrition-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

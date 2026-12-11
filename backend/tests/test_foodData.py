@@ -4,7 +4,7 @@ from unittest.mock import patch, call
 
 import requests
 
-from backend.foodData import parse_food_data, summarize_food, get_food_id, API_KEY, BASE
+from backend.foodData import parse_food_data, summarize_food, search_nutrition, API_KEY, BASE
 
 
 # ---------------------------------------------------------------------------
@@ -49,11 +49,9 @@ SAMPLE_FOOD = {
     ],
 }
 
-# What parse_food_data should return for SAMPLE_FOOD
+# What parse_food_data should return for SAMPLE_FOOD (name and nutrition only)
 EXPECTED_SUMMARY = {
     "canonical_name": "AMERICAN CHEESE",
-    "food_category": "Cheese",
-    "brand": "World Cheese Co. Inc.",
     "nutrition": {
         "calories": 368.0,
         "protein": 21.05,
@@ -63,50 +61,75 @@ EXPECTED_SUMMARY = {
     },
 }
 
+def make_search_nutrient(number, name, unit, value):
+    """Build one entry of 'foodNutrients' as /foods/search returns it (flat)."""
+    return {
+        "nutrientName": name,
+        "nutrientNumber": number,
+        "unitName": unit,
+        "value": value,
+    }
+
+
+# One item from GET /foods/search. Unlike GET /food/{id}, nutrients are flat
+# ({"nutrientNumber", "value"}) and 'foodCategory' is a plain string.
+SAMPLE_SEARCH_FOOD = {
+    "fdcId": SAMPLE_FDC_ID,
+    "dataType": "Branded",
+    "description": "AMERICAN CHEESE",
+    "brandOwner": "World Cheese Co. Inc.",
+    "foodCategory": "Cheese",
+    "foodNutrients": [
+        make_search_nutrient("203", "Protein", "G", 21.05),
+        make_search_nutrient("204", "Total lipid (fat)", "G", 31.58),
+        make_search_nutrient("269", "Total Sugars", "G", 0.0),
+        make_search_nutrient("205", "Carbohydrate, by difference", "G", 5.26),
+        make_search_nutrient("208", "Energy", "KCAL", 368.0),
+        make_search_nutrient("307", "Sodium, Na", "MG", 1250.0),
+    ],
+}
+
 # Sample response from GET /foods/search. Only the first result should be used
 SAMPLE_SEARCH_RESPONSE = {
     "totalHits": 2,
     "currentPage": 1,
     "totalPages": 1,
     "foods": [
-        {
-            "fdcId": SAMPLE_FDC_ID,
-            "dataType": "Branded",
-            "description": "AMERICAN CHEESE",
-            "brandOwner": "World Cheese Co. Inc.",
-        },
-        {
-            "fdcId": 1538991,
-            "dataType": "Branded",
-            "description": "AMERICAN CHEESE",
-            "brandOwner": "Another Cheese Co.",
-        },
+        deepcopy(SAMPLE_SEARCH_FOOD),
+        {**deepcopy(SAMPLE_SEARCH_FOOD), "fdcId": 1538991, "brandOwner": "Another Cheese Co."},
     ],
 }
 
 
+def no_results_response():
+    response = deepcopy(SAMPLE_SEARCH_RESPONSE)
+    response["totalHits"] = 0
+    response["foods"] = []
+    return response
+
+
 class TestParseFoodData(unittest.TestCase):
 
-    # Test if dict structured with branded structure parses correctly
-    def test_parse_food_data_correct_summary_for_branded(self):
-        food_item = deepcopy(SAMPLE_FOOD)
+    # Shape returned by GET /food/{id}
+    def test_parse_food_data_correct_summary_for_detail_shape(self):
+        self.assertEqual(parse_food_data(deepcopy(SAMPLE_FOOD)), EXPECTED_SUMMARY)
+
+    # Shape returned by GET /foods/search (flat nutrients, string foodCategory)
+    def test_parse_food_data_correct_summary_for_search_shape(self):
+        self.assertEqual(parse_food_data(deepcopy(SAMPLE_SEARCH_FOOD)), EXPECTED_SUMMARY)
+
+    # A real search result: foodCategory is a string and there is no brandedFoodCategory
+    def test_parse_food_data_accepts_string_food_category(self):
+        food_item = deepcopy(SAMPLE_SEARCH_FOOD)
+        food_item["foodCategory"] = "Chips, Pretzels & Snacks"
 
         self.assertEqual(parse_food_data(food_item), EXPECTED_SUMMARY)
 
-    # Test if dict with unbranded structure parses correctly
-    def test_parse_food_data_correct_summary_for_unbranded(self):
-        # Unbranded foods have no brand fields and use a nested 'foodCategory' instead
-        food_item = deepcopy(SAMPLE_FOOD)
-        food_item["dataType"] = "SR Legacy"
-        del food_item["brandOwner"]
-        del food_item["brandedFoodCategory"]
-        food_item["foodCategory"] = {"description": "Dairy and Egg Products"}
-
-        expected_summary = deepcopy(EXPECTED_SUMMARY)
-        expected_summary["brand"] = None
-        expected_summary["food_category"] = "Dairy and Egg Products"
-
-        self.assertEqual(parse_food_data(food_item), expected_summary)
+    # Only the name and nutrition are returned
+    def test_parse_food_data_returns_only_name_and_nutrition(self):
+        self.assertEqual(
+            set(parse_food_data(deepcopy(SAMPLE_FOOD))), {"canonical_name", "nutrition"}
+        )
 
     # Test that it correctly parses nutrients, leaving as None if it isn't in the dict
     def test_parse_food_data_handles_missing_nutrients(self):
@@ -120,16 +143,6 @@ class TestParseFoodData(unittest.TestCase):
         for key in expected_summary["nutrition"]:
             if key != "protein":
                 expected_summary["nutrition"][key] = None
-
-        self.assertEqual(parse_food_data(food_item), expected_summary)
-
-    # Test if food_category remains None if nothing is in the response
-    def test_parse_food_data_leaves_food_category_none(self):
-        food_item = deepcopy(SAMPLE_FOOD)
-        del food_item["brandedFoodCategory"]
-
-        expected_summary = deepcopy(EXPECTED_SUMMARY)
-        expected_summary["food_category"] = None
 
         self.assertEqual(parse_food_data(food_item), expected_summary)
 
@@ -147,9 +160,7 @@ class TestParseFoodData(unittest.TestCase):
     # Test that nutrient numbers we don't track (ex. 307 = sodium) don't affect the summary
     def test_parse_food_data_ignores_unrecognized_nutrients(self):
         # SAMPLE_FOOD already contains sodium (307) and fiber (291)
-        food_item = deepcopy(SAMPLE_FOOD)
-
-        result = parse_food_data(food_item)
+        result = parse_food_data(deepcopy(SAMPLE_FOOD))
 
         self.assertEqual(result, EXPECTED_SUMMARY)
         self.assertEqual(
@@ -160,115 +171,102 @@ class TestParseFoodData(unittest.TestCase):
 
     # Test that a nutrient with an amount of 0.0 is kept as 0.0 rather than treated as missing
     def test_parse_food_data_keeps_zero_amounts(self):
-        # Total sugars is 0.0 in SAMPLE_FOOD
+        # Total sugars is 0.0 in both samples
+        for sample in (SAMPLE_FOOD, SAMPLE_SEARCH_FOOD):
+            result = parse_food_data(deepcopy(sample))
+
+            self.assertEqual(result["nutrition"]["total_sugars"], 0.0)
+            self.assertIsNotNone(result["nutrition"]["total_sugars"])
+
+    # Fallback codes are used when the first-choice nutrient code is missing
+    def test_parse_food_data_uses_fallback_nutrient_codes(self):
+        food_item = deepcopy(SAMPLE_SEARCH_FOOD)
+        food_item["foodNutrients"] = [make_search_nutrient("957", "Energy (Atwater General)", "KCAL", 120.0)]
+
+        self.assertEqual(parse_food_data(food_item)["nutrition"]["calories"], 120.0)
+
+    # Without a description there is nothing to name the food, so it raises
+    def test_parse_food_data_raises_when_description_missing(self):
         food_item = deepcopy(SAMPLE_FOOD)
+        del food_item["description"]
 
-        result = parse_food_data(food_item)
-
-        self.assertEqual(result["nutrition"]["total_sugars"], 0.0)
-        self.assertIsNotNone(result["nutrition"]["total_sugars"])
+        with self.assertRaises(KeyError):
+            parse_food_data(food_item)
 
 
-# Pretty much just tests that the API is calling correctly, does not test logic of parsing results
-class TestSummarizeFood(unittest.TestCase):
+class TestSearchNutrition(unittest.TestCase):
 
+    # Make sure it returns the first food item it finds
     @patch("backend.foodData.requests.get")
-    def test_summarize_food_outputs_correct_summary(self, mock_get):
-        # Mock the API response so no real request is made
-        mock_get.return_value.json.return_value = deepcopy(SAMPLE_FOOD)
-
-        self.assertEqual(summarize_food(SAMPLE_FDC_ID), EXPECTED_SUMMARY)
-
-    @patch("backend.foodData.requests.get")
-    def test_summarize_food_calls_api_with_correct_url_and_key(self, mock_get):
-        mock_get.return_value.json.return_value = deepcopy(SAMPLE_FOOD)
-
-        summarize_food(SAMPLE_FDC_ID)
-
-        mock_get.assert_called_once_with(f"{BASE}/food/{SAMPLE_FDC_ID}", params={"api_key": API_KEY})
-
-    @patch("backend.foodData.requests.get")
-    def test_summarize_food_returns_none_on_network_error(self, mock_get):
-        # Simulate the request failing (no internet, timeout, etc.)
-        mock_get.side_effect = requests.ConnectionError("Network down")
-
-        self.assertIsNone(summarize_food(SAMPLE_FDC_ID))
-
-    @patch("backend.foodData.requests.get")
-    def test_summarize_food_returns_none_on_error_response(self, mock_get):
-        # The API returns an error body (no "description" or "foodNutrients") for a bad ID
-        mock_get.return_value.json.return_value = {"error": "Not found"}
-
-        self.assertIsNone(summarize_food(0))
-
-    @patch("backend.foodData.requests.get")
-    def test_summarize_food_returns_none_on_invalid_json(self, mock_get):
-        # Simulate a response body that can't be decoded (ex. an HTML error page)
-        mock_get.return_value.json.side_effect = ValueError("No JSON object could be decoded")
-
-        self.assertIsNone(summarize_food(SAMPLE_FDC_ID))
-
-
-class TestGetFoodId(unittest.TestCase):
-
-    # Make sure it returns the first id it finds
-    @patch("backend.foodData.requests.get")
-    def test_get_food_id_returns_first_result_id(self, mock_get):
+    def test_search_nutrition_returns_first_result(self, mock_get):
         mock_get.return_value.json.return_value = deepcopy(SAMPLE_SEARCH_RESPONSE)
 
-        self.assertEqual(get_food_id("american cheese"), SAMPLE_FDC_ID)
+        result = search_nutrition("american cheese")
+
+        self.assertEqual(result["fdcId"], SAMPLE_FDC_ID)
+        self.assertEqual(result["description"], "AMERICAN CHEESE")
 
     # Make sure api is called correctly
     @patch("backend.foodData.requests.get")
-    def test_get_food_id_calls_api_with_correct_url_and_params(self, mock_get):
+    def test_search_nutrition_calls_api_with_correct_url_and_params(self, mock_get):
         mock_get.return_value.json.return_value = deepcopy(SAMPLE_SEARCH_RESPONSE)
 
-        get_food_id("american cheese")
+        search_nutrition("american cheese")
 
         mock_get.assert_called_once_with(
             f"{BASE}/foods/search",
             params={"api_key": API_KEY, "query": "american cheese", "pageSize": 1}
         )
 
-    # Make sure none is returned if there are no results
+    # No results: the search response has an empty list, so indexing it raises
     @patch("backend.foodData.requests.get")
-    def test_get_food_id_returns_none_when_no_results(self, mock_get):
-        search_response = deepcopy(SAMPLE_SEARCH_RESPONSE)
-        search_response["totalHits"] = 0
-        search_response["foods"] = []
-        mock_get.return_value.json.return_value = search_response
+    def test_search_nutrition_raises_index_error_when_no_results(self, mock_get):
+        mock_get.return_value.json.return_value = no_results_response()
 
-        self.assertIsNone(get_food_id("not a real food"))
+        with self.assertRaises(IndexError):
+            search_nutrition("not a real food")
 
-    # Make sure none is returned if a network error occurs
+    # Network errors are not swallowed
     @patch("backend.foodData.requests.get")
-    def test_get_food_id_returns_none_on_network_error(self, mock_get):
+    def test_search_nutrition_raises_on_network_error(self, mock_get):
         mock_get.side_effect = requests.Timeout("Request timed out")
 
-        self.assertIsNone(get_food_id("american cheese"))
+        with self.assertRaises(requests.Timeout):
+            search_nutrition("american cheese")
 
-    # Make sure that id is returned when including a brand
+    # An error body (bad key, rate limit) has no 'foods' key
     @patch("backend.foodData.requests.get")
-    def test_get_food_id_returns_id_when_brand_search_has_hits(self, mock_get):
+    def test_search_nutrition_raises_key_error_when_foods_missing(self, mock_get):
+        mock_get.return_value.json.return_value = {"error": {"code": "API_KEY_INVALID"}}
+
+        with self.assertRaises(KeyError):
+            search_nutrition("american cheese")
+
+    # Make sure a food is returned when including a brand with hits
+    @patch("backend.foodData.requests.get")
+    def test_search_nutrition_uses_brand_search_when_it_has_hits(self, mock_get):
         mock_get.return_value.json.return_value = deepcopy(SAMPLE_SEARCH_RESPONSE)
 
-        self.assertEqual(get_food_id("american cheese", "World Cheese Co. Inc."), SAMPLE_FDC_ID)
+        result = search_nutrition("american cheese", "World Cheese Co. Inc.")
+
+        self.assertEqual(result["fdcId"], SAMPLE_FDC_ID)
+        mock_get.assert_called_once_with(
+            f"{BASE}/foods/search",
+            params={"api_key": API_KEY, "query": "american cheese",
+                    "brandOwner": "World Cheese Co. Inc.", "pageSize": 1}
+        )
 
     # Make sure the general search is used when the brand search finds nothing
     @patch("backend.foodData.requests.get")
-    def test_get_food_id_falls_back_to_general_search_when_brand_has_no_hits(self, mock_get):
-        # First call (brand search) finds nothing, second call (general search) finds results
-        no_brand_hits = deepcopy(SAMPLE_SEARCH_RESPONSE)
-        no_brand_hits["totalHits"] = 0
-        no_brand_hits["foods"] = []
-
+    def test_search_nutrition_falls_back_to_general_search_when_brand_has_no_hits(self, mock_get):
         mock_get.return_value.json.side_effect = [
-            no_brand_hits,
+            no_results_response(),
             deepcopy(SAMPLE_SEARCH_RESPONSE),
         ]
 
-        self.assertEqual(get_food_id("american cheese", "Unknown Brand"), SAMPLE_FDC_ID)
+        result = search_nutrition("american cheese", "Unknown Brand")
 
+        self.assertEqual(result["fdcId"], SAMPLE_FDC_ID)
         self.assertEqual(mock_get.call_args_list, [
             call(f"{BASE}/foods/search",
                  params={"api_key": API_KEY, "query": "american cheese", "brandOwner": "Unknown Brand", "pageSize": 1}),
@@ -276,14 +274,47 @@ class TestGetFoodId(unittest.TestCase):
                  params={"api_key": API_KEY, "query": "american cheese", "pageSize": 1}),
         ])
 
-    # Make sure none is returned if the response is missing the expected structure
-    @patch("backend.foodData.requests.get")
-    def test_get_food_id_returns_none_when_response_missing_foods_key(self, mock_get):
-        search_response = deepcopy(SAMPLE_SEARCH_RESPONSE)
-        del search_response["foods"]
-        mock_get.return_value.json.return_value = search_response
 
-        self.assertIsNone(get_food_id("american cheese"))
+class TestSummarizeFood(unittest.TestCase):
+
+    @patch("backend.foodData.requests.get")
+    def test_summarize_food_outputs_correct_summary(self, mock_get):
+        # Mock the API response so no real request is made
+        mock_get.return_value.json.return_value = deepcopy(SAMPLE_SEARCH_RESPONSE)
+
+        self.assertEqual(summarize_food("american cheese"), EXPECTED_SUMMARY)
+
+    @patch("backend.foodData.requests.get")
+    def test_summarize_food_makes_a_single_search_request(self, mock_get):
+        mock_get.return_value.json.return_value = deepcopy(SAMPLE_SEARCH_RESPONSE)
+
+        summarize_food("american cheese")
+
+        mock_get.assert_called_once_with(
+            f"{BASE}/foods/search",
+            params={"api_key": API_KEY, "query": "american cheese", "pageSize": 1}
+        )
+
+    @patch("backend.foodData.requests.get")
+    def test_summarize_food_raises_on_network_error(self, mock_get):
+        mock_get.side_effect = requests.ConnectionError("Network down")
+
+        with self.assertRaises(requests.ConnectionError):
+            summarize_food("american cheese")
+
+    @patch("backend.foodData.requests.get")
+    def test_summarize_food_raises_when_no_results(self, mock_get):
+        mock_get.return_value.json.return_value = no_results_response()
+
+        with self.assertRaises(IndexError):
+            summarize_food("not a real food")
+
+    @patch("backend.foodData.requests.get")
+    def test_summarize_food_raises_on_invalid_json(self, mock_get):
+        mock_get.return_value.json.side_effect = ValueError("No JSON object could be decoded")
+
+        with self.assertRaises(ValueError):
+            summarize_food("american cheese")
 
 
 if __name__ == "__main__":
