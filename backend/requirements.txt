@@ -5,10 +5,10 @@ itsdangerous==2.2.0
 Jinja2==3.1.6
 MarkupSafe==3.0.4
 Werkzeug==3.1.9
-psycopg[binary]
-python-dotenv
-Flask-SQLAlchemy
-Flask-Migrate
-requests
-supabase
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4
+Flask-SQLAlchemy==3.1.1
+Flask-Migrate==4.1.0
+requests==2.34.2
+supabase==2.34.1
 gunicorn==27.0.1

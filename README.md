@@ -121,7 +121,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 python -m pip install -r backend/requirements.txt
-python -m pip install pytest
+python -m pip install pytest==9.2.0
 ```
 
 On Windows PowerShell, activate the virtual environment with:
