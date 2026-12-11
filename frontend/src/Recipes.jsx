@@ -2,9 +2,14 @@ import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import { authenticatedFetch } from "./lib/authenticatedFetch.js";
 import { renderRecipeDocument } from "./lib/recipeDocument.js";
+import './Recipes.css'
 
+//The api is used multiple times, so creating a const to hold the base url
+//Limitations: API is case sensitive - i.e. the path for chicken THIGH is null, but chicken THIGHS contains information
+//Further exploration of API and normalization rules may be necessary
 const apiBase = "https://www.themealdb.com/api/json/v1/1";
 
+//Get authentication and create session
 export default function Recipes() {
     const [session, setSession] = useState(undefined);
 
@@ -50,6 +55,7 @@ export default function Recipes() {
     );
 }
 
+//Once the session is authenticated, this function returns the actual page info
 function AuthenticatedRecipes({token}) {
     const [currMeals, setCurrMealIngredients] = useState({});
     const [error, setError] = useState("");
@@ -58,6 +64,8 @@ function AuthenticatedRecipes({token}) {
         const controller = new AbortController();
 
 
+        //Gets the food information from the users current inventory
+        //Only saves names locally to use when referencing api
         async function updateInventory() {
             const response = await authenticatedFetch(token, "/api/inventory", {
                 method: "GET",
@@ -79,6 +87,8 @@ function AuthenticatedRecipes({token}) {
             return data.items.map((item) => item.name);
         }
 
+        //Takes an id or name and returns the API information for the given id/name
+        //IDs and names return different API information
         async function fetchMealData(path) {
             const response = await fetch(`${apiBase}/${path}`, {
                 signal: controller.signal,
@@ -91,6 +101,11 @@ function AuthenticatedRecipes({token}) {
             return response.json();
         }
 
+        //Gets the API information for the items in inventory
+        //Each inventory item is only saved once (two separate entries of chicken breast will not produce duplicate results)
+        //Saves various information for use later, such as ingredients, measures for the ingredients, image, etc
+        //Does not return anything, instead calls function setMealsById()
+        //Includes commented code to exlude recipes in which the user has less than half of the necessary ingredients
         async function loadMeals(inventory) {
             try {
                 const mealIds = new Set();
@@ -160,10 +175,12 @@ function AuthenticatedRecipes({token}) {
             }
         }
 
+        //Helper function for afformentioned exclusion of certain recipes
         // function normalizeIngredient(name) {
         //     return name.toLowerCase().replace(/[_\s]+/g, " ").trim();
         // }
 
+        //Function that combines previous functions to update inventory and load the meal information
         async function loadRecipesFromInventory() {
             setError("");
 
@@ -184,6 +201,7 @@ function AuthenticatedRecipes({token}) {
         return () => controller.abort();
     }, [token]);
 
+    //Creates links to new pages containing recipe information
     const openRecipePage = (event, meal) => {
         event.preventDefault();
 
@@ -196,10 +214,11 @@ function AuthenticatedRecipes({token}) {
     };
 
     return (
-        <>
-            {error && <p>{error}</p>}
+        <section className="recipes-page">
+            <h1>Recipes</h1>
+            {error && <p className="recipes-error" role="alert">{error}</p>}
 
-            <ol>
+            <ol className="recipes-grid">
                 {Object.entries(currMeals).map(([id, meal]) => (
                     <li key={id}>
                         <a
@@ -211,6 +230,6 @@ function AuthenticatedRecipes({token}) {
                     </li>
                 ))}
             </ol>
-        </>
+        </section>
     );
 }
