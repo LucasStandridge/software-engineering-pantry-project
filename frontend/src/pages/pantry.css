@@ -615,3 +615,69 @@
 .pantry-storage-row {
   flex-wrap: wrap;
 }
+
+/* Inline item editing */
+.pantry-item-actions .edit-pantry-item:not(:disabled) {
+  cursor: pointer;
+}
+
+.edit-item-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  width: 100%;
+  padding-top: 16px;
+  border-top: 1px solid #dce5dc;
+  color: #34483a;
+}
+
+.edit-item-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edit-item-form input,
+.edit-item-form select {
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #cbd5c0;
+  border-radius: 8px;
+  background: white;
+  color: #24372b;
+  font: inherit;
+}
+
+.edit-item-form .pantry-error,
+.edit-item-actions {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.edit-item-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.edit-item-actions button {
+  padding: 10px 16px;
+  border: 1px solid #24744b;
+  border-radius: 8px;
+  background: white;
+  color: #24744b;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.edit-item-actions button[type="submit"] {
+  background: #24744b;
+  color: white;
+}
+
+.edit-item-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
