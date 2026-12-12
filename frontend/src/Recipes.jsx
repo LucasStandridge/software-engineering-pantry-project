@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import "./recipes.css";
 import { supabase } from "./lib/supabase.js";
 import { authenticatedFetch } from "./lib/authenticatedFetch.js";
 import { renderRecipeDocument } from "./lib/recipeDocument.js";
-import './Recipes.css'
 
 //The api is used multiple times, so creating a const to hold the base url
 //Limitations: API is case sensitive - i.e. the path for chicken THIGH is null, but chicken THIGHS contains information
@@ -214,22 +214,57 @@ function AuthenticatedRecipes({token}) {
     };
 
     return (
-        <section className="recipes-page">
-            <h1>Recipes</h1>
-            {error && <p className="recipes-error" role="alert">{error}</p>}
+    <div className="recipes-page">
+        <div className="recipes-hero">
+            <div>
+                <span className="recipes-eyebrow">PANTRY RECIPES</span>
+                <h1>Find Your Next Meal</h1>
+                <p>Discover recipes using ingredients you already have.</p>
+            </div>
+            <div className="recipes-hero-emoji">🍲</div>
+        </div>
 
-            <ol className="recipes-grid">
-                {Object.entries(currMeals).map(([id, meal]) => (
-                    <li key={id}>
-                        <a
-                            href="#"
+        {error && <p className="recipes-error">{error}</p>}
+
+        <div className="recipes-heading">
+            <div>
+                <h2>Available Recipes</h2>
+                <p>Recipes based on your current inventory.</p>
+            </div>
+
+            <span className="recipes-count">
+                {Object.keys(currMeals).length} Recipes
+            </span>
+        </div>
+
+        <div className="recipes-grid">
+            {Object.entries(currMeals).map(([id, meal]) => (
+                <div className="recipe-card" key={id}>
+                    <div className="recipe-card-image">
+                        <span className="recipe-card-emoji">🍽️</span>
+                    </div>
+
+                    <div className="recipe-card-content">
+                        <span className="recipe-card-label">
+                            PANTRY RECIPE
+                        </span>
+
+                        <h3>{meal.name}</h3>
+
+                        <p>
+                            {meal.ingredients.length} ingredients
+                        </p>
+
+                        <button
+                            className="recipe-view-button"
                             onClick={(event) => openRecipePage(event, meal)}
                         >
-                            {meal.name}
-                        </a>
-                    </li>
-                ))}
-            </ol>
-        </section>
-    );
+                            View Recipe →
+                        </button>
+                    </div>
+                </div>
+            ))}
+        </div>
+    </div>
+);
 }
